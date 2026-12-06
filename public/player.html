@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FITSCREEN Player</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body.hide-cursor, body.hide-cursor * { cursor: none !important; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4vh 4vw; }
+  .screen.show { display: flex; }
+  .logo { font-weight: 900; letter-spacing: .04em; font-size: 9vw; line-height: 1; }
+  .logo span { color: #1e6bff; }
+  .small-logo { font-size: 3.2vw; margin-bottom: 5vh; }
+  .title { font-size: 3vw; font-weight: 700; margin: 0 0 3vh; }
+  .code { font-size: 12vw; font-weight: 900; letter-spacing: .18em; color: #fff; padding: 1vh 4vw; border: .5vw solid #1e6bff; border-radius: 2vw; margin: 0 0 4vh; font-variant-numeric: tabular-nums; }
+  .hint { font-size: 1.8vw; color: #8b95a7; max-width: 70vw; line-height: 1.4; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
+  video.show { display: block; }
+  video::-webkit-media-controls { display: none !important; }
+  /* Small corner info: only visible while downloading, offline, or when sound needs a click */
+  #info { position: fixed; right: 1.2vw; bottom: 1.2vw; font-size: 1.2vw; color: #8b95a7; background: rgba(0,0,0,.6);
+    padding: .5vw .9vw; border-radius: .6vw; display: none; z-index: 5; }
+  #info.show { display: block; }
+</style>
+</head>
+<body>
+  <div id="loading" class="screen show"><div class="logo">FIT<span>SCREEN</span></div></div>
+
+  <div id="pair" class="screen">
+    <div class="logo small-logo">FIT<span>SCREEN</span></div>
+    <p class="title">Connect this TV</p>
+    <div class="code" id="code">······</div>
+    <p class="hint">Open FITSCREEN Admin on your laptop or phone and type this code in the “TV player” box.</p>
+  </div>
+
+  <div id="idle" class="screen"><div class="logo">FIT<span>SCREEN</span></div></div>
+
+  <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
+  <div id="info"></div>
+
+<script>
+(() => {
+  "use strict";
+  const POLL_MS = 3000;
+  const RETRY_MS = 5000;
+  const CACHE_NAME = "fitscreen-videos-v1";
+  const KEY_DEVICE = "fitscreen.deviceId";
+  const KEY_CURRENT = "fitscreen.current";
+
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const info = $("info");
+
+  // ---------- small helpers ----------
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+  };
+  function randomId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  let deviceId = store.get(KEY_DEVICE);
+  if (!deviceId || !/^[A-Za-z0-9-]{16,64}$/.test(deviceId)) { deviceId = randomId(); store.set(KEY_DEVICE, deviceId); }
+
+  const hasCache = typeof caches !== "undefined";
+  const cacheKey = (id) => new URL(`/__fitscreen_cache__/${id}`, location.origin).toString();
+
+  function showScreen(name) { // "loading" | "pair" | "idle" | "video"
+    for (const id of ["loading", "pair", "idle"]) $(id).classList.toggle("show", id === name);
+    video.classList.toggle("show", name === "video");
+  }
+  let infoTimer = null;
+  function setInfo(text, ms) {
+    clearTimeout(infoTimer);
+    info.textContent = text || "";
+    info.classList.toggle("show", !!text);
+    if (text && ms) infoTimer = setTimeout(() => setInfo(""), ms);
+  }
+
+  // ---------- playback ----------
+  let current = null;      // { videoId, muted, publishedAt } that is on screen now
+  let wanted = null;       // what the server wants on screen
+  let downloading = null;  // videoId being downloaded
+  let objectUrl = null;
+  let online = true;
+  let soundBlocked = false;
+
+  async function getCachedBlob(id) {
+    if (hasCache) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const res = await cache.match(cacheKey(id));
+        if (res) return await res.blob();
+      } catch {}
+    }
+    return memoryBlobs.get(id) || null;
+  }
+  const memoryBlobs = new Map(); // fallback when the Cache API is not available
+
+  async function download(play) {
+    const res = await fetch(play.url, { cache: "no-store" });
+    if (!res.ok || !res.body) throw new Error("Download failed: " + res.status);
+    const total = Number(res.headers.get("content-length")) || play.size || 0;
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0, lastShown = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      if (total && !current && Date.now() - lastShown > 300) { // progress only when no ad is on screen
+        lastShown = Date.now();
+        setInfo(`Downloading new ad… ${Math.floor((got / total) * 100)}%`);
+      }
+    }
+    if (total && got !== total) throw new Error("Download incomplete");
+    const blob = new Blob(parts, { type: "video/mp4" });
+    if (hasCache) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(cacheKey(play.videoId), new Response(blob, { headers: { "content-type": "video/mp4" } }));
+      } catch (e) { memoryBlobs.set(play.videoId, blob); }
+    } else {
+      memoryBlobs.clear();
+      memoryBlobs.set(play.videoId, blob);
+    }
+    return blob;
+  }
+
+  async function removeOtherCached(keepId) {
+    for (const id of memoryBlobs.keys()) if (id !== keepId) memoryBlobs.delete(id);
+    if (!hasCache) return;
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      for (const req of await cache.keys()) if (!req.url.endsWith("/" + keepId)) await cache.delete(req);
+    } catch {}
+  }
+
+  async function startVideo(blob, play) {
+    const oldUrl = objectUrl;
+    objectUrl = URL.createObjectURL(blob);
+    video.loop = true;
+    video.controls = false;
+    video.src = objectUrl;
+    current = { videoId: play.videoId, muted: !!play.muted, publishedAt: play.publishedAt };
+    store.set(KEY_CURRENT, JSON.stringify(current));
+    showScreen("video");
+    await playWithSound(play.muted);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+  }
+
+  async function playWithSound(muted) {
+    video.muted = !!muted;
+    soundBlocked = false;
+    try {
+      await video.play();
+    } catch (e) {
+      if (!muted) {
+        // Browser blocked autoplay with sound: play muted, and wait for one click.
+        video.muted = true;
+        soundBlocked = true;
+        try { await video.play(); } catch {}
+        setInfo("Click once on this screen to turn the sound on");
+      }
+    }
+  }
+
+  async function ensurePlaying(play) {
+    wanted = play;
+    if (current && current.videoId === play.videoId) {
+      // Same video: only follow sound on/off changes.
+      if (current.muted !== !!play.muted) {
+        current.muted = !!play.muted;
+        store.set(KEY_CURRENT, JSON.stringify(current));
+        if (play.muted) { video.muted = true; soundBlocked = false; setInfo(""); }
+        else await playWithSound(false);
+      }
+      if (video.paused) video.play().catch(() => {});
+      return;
+    }
+    if (downloading === play.videoId) return;
+    downloading = play.videoId;
+    try {
+      let blob = await getCachedBlob(play.videoId);
+      if (!blob) blob = await download(play);
+      // Publish may have changed while downloading; only start if still wanted.
+      if (wanted && wanted.videoId === play.videoId) {
+        setInfo("");
+        await startVideo(blob, wanted);
+        removeOtherCached(play.videoId);
+      }
+    } catch (e) {
+      console.warn("[FITSCREEN]", e);
+      if (!current) setInfo("Download interrupted, retrying…", 4000); // next poll tries again; old video keeps playing
+    } finally {
+      downloading = null;
+    }
+  }
+
+  function stopVideo(screen) {
+    wanted = null;
+    current = null;
+    store.set(KEY_CURRENT, null);
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    soundBlocked = false;
+    setInfo("");
+    showScreen(screen);
+  }
+
+  video.addEventListener("error", async () => {
+    // Broken file in the cache: delete it so it is downloaded again.
+    if (!current) return;
+    const id = current.videoId;
+    console.warn("[FITSCREEN] video error, re-downloading", id);
+    memoryBlobs.delete(id);
+    if (hasCache) { try { (await caches.open(CACHE_NAME)).delete(cacheKey(id)); } catch {} }
+    current = null;
+  });
+  // Safety net: if the video stops for any reason, start it again.
+  video.addEventListener("pause", () => { if (current && !video.ended) setTimeout(() => current && video.paused && video.play().catch(() => {}), 1000); });
+
+  // ---------- talking to the server ----------
+  let pollTimer = null;
+  async function poll() {
+    clearTimeout(pollTimer);
+    let next = POLL_MS;
+    try {
+      const res = await fetch("/api/player/poll", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deviceId }),
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!online) { online = true; if (!soundBlocked && !downloading) setInfo(current ? "" : "Back online", 3000); }
+      if (!data.paired) {
+        if (current || !$("pair").classList.contains("show")) stopVideo("pair");
+        $("code").textContent = data.code;
+      } else if (!data.play) {
+        if (current || !$("idle").classList.contains("show")) stopVideo("idle");
+      } else {
+        // Nothing on screen yet: show the logo while the first video downloads.
+        if (!current && !$("idle").classList.contains("show")) showScreen("idle");
+        ensurePlaying(data.play);
+      }
+    } catch (e) {
+      // No internet or server down: keep playing what we have and try again.
+      // (No message over a playing ad, so viewers never see it.)
+      online = false;
+      if (!current && !soundBlocked && !downloading) setInfo("Offline — reconnecting…");
+      if ($("loading").classList.contains("show")) showScreen("idle");
+      next = RETRY_MS;
+    }
+    pollTimer = setTimeout(poll, next);
+  }
+  window.addEventListener("online", () => poll());
+
+  // ---------- start ----------
+  async function boot() {
+    // Start the last video right away from the local copy (works even with no internet).
+    try {
+      const saved = JSON.parse(store.get(KEY_CURRENT) || "null");
+      if (saved && saved.videoId) {
+        const blob = await getCachedBlob(saved.videoId);
+        if (blob) { wanted = saved; await startVideo(blob, saved); }
+      }
+    } catch {}
+    poll();
+  }
+
+  // Click anywhere: full screen + allow sound.
+  document.addEventListener("click", () => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+    if (soundBlocked && current && !current.muted) { video.muted = false; soundBlocked = false; setInfo(""); video.play().catch(() => {}); }
+  });
+
+  // Hide the mouse pointer when it is not moving.
+  let cursorTimer = null;
+  function wakeCursor() {
+    document.body.classList.remove("hide-cursor");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 2000);
+  }
+  document.addEventListener("mousemove", wakeCursor);
+  wakeCursor();
+
+  // Keep the computer screen awake while the player is open.
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); } } catch {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+  keepAwake();
+
+  // For automated tests
+  window.__fitscreen = { get current() { return current; }, deviceId };
+
+  boot();
+})();
+</script>
+</body>
+</html>

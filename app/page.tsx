@@ -1,0 +1,392 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type Video = { id: string; name: string; size: number; muted: boolean; createdAt: number };
+type NowPlaying = (Video & { publishedAt: number }) | null;
+type PlayerStatus = { paired: boolean; online: boolean; lastSeen: number | null };
+type State = { videos: Video[]; nowPlaying: NowPlaying; player: PlayerStatus; serverTime: number };
+type UploadProgress = { name: string; sent: number; total: number; startedAt: number };
+
+const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB pieces (Cloudflare Tunnel limit is 100 MB per request)
+const REFRESH_MS = 3000;
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toFixed(2) + " GB";
+  if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function ago(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return formatTime(ms);
+}
+
+async function api<T = unknown>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { cache: "no-store", ...init });
+  if (res.status === 401) {
+    window.location.href = "/login";
+    throw new Error("Not logged in");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { data, status: res.status });
+  return data as T;
+}
+
+const jsonInit = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+export default function Dashboard() {
+  const [state, setState] = useState<State | null>(null);
+  const [connError, setConnError] = useState(false);
+  const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [upload, setUpload] = useState<UploadProgress | null>(null);
+  const [drag, setDrag] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploadAbort = useRef<AbortController | null>(null);
+
+  const showToast = useCallback((text: string, err = false) => {
+    setToast({ text, err });
+    window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), 4000);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      setState(await api<State>("/api/state"));
+      setConnError(false);
+    } catch {
+      setConnError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const t = window.setInterval(refresh, REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [refresh]);
+
+  async function run(key: string, fn: () => Promise<unknown>, okText?: string) {
+    setBusy(key);
+    try {
+      await fn();
+      if (okText) showToast(okText);
+      await refresh();
+    } catch (e) {
+      showToast((e as Error).message, true);
+    }
+    setBusy(null);
+  }
+
+  // ---------- Upload in pieces ----------
+  async function uploadFile(file: File) {
+    if (!/\.mp4$/i.test(file.name)) {
+      showToast("Please choose an .mp4 video file", true);
+      return;
+    }
+    const controller = new AbortController();
+    uploadAbort.current = controller;
+    setUpload({ name: file.name, sent: 0, total: file.size, startedAt: Date.now() });
+    let uploadId = "";
+    try {
+      ({ uploadId } = await api<{ uploadId: string }>("/api/uploads", jsonInit("POST", { name: file.name, size: file.size })));
+      let offset = 0;
+      while (offset < file.size) {
+        const piece = file.slice(offset, Math.min(offset + CHUNK_SIZE, file.size));
+        let attempt = 0;
+        for (;;) {
+          try {
+            const r = await api<{ received: number }>(`/api/uploads/${uploadId}?offset=${offset}`, {
+              method: "PUT",
+              headers: { "content-type": "application/octet-stream" },
+              body: piece,
+              signal: controller.signal,
+            });
+            offset = r.received;
+            break;
+          } catch (e) {
+            const err = e as Error & { status?: number; data?: { received?: number } };
+            if (controller.signal.aborted) throw new Error("Upload cancelled");
+            if (err.status === 409 && typeof err.data?.received === "number") {
+              offset = err.data.received; // server already has some data, continue from there
+              break;
+            }
+            if (++attempt > 5 || (err.status && err.status < 500 && err.status !== 429)) throw err;
+            await new Promise((r) => setTimeout(r, 1000 * attempt)); // retry after network hiccup
+          }
+        }
+        setUpload((u) => (u ? { ...u, sent: offset } : u));
+      }
+      await api(`/api/uploads/${uploadId}/complete`, { method: "POST", signal: controller.signal });
+      showToast(`Uploaded: ${file.name}`);
+      await refresh();
+    } catch (e) {
+      showToast((e as Error).message, true);
+      if (uploadId) fetch(`/api/uploads/${uploadId}`, { method: "DELETE" }).catch(() => {});
+    } finally {
+      setUpload(null);
+      uploadAbort.current = null;
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  function onFiles(files: FileList | null) {
+    if (files && files[0] && !upload) uploadFile(files[0]);
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  }
+
+  const np = state?.nowPlaying ?? null;
+  const player = state?.player;
+  const now = state?.serverTime ?? Date.now();
+  const pct = upload ? Math.floor((upload.sent / upload.total) * 100) : 0;
+  const speed = upload && upload.sent > 0 ? upload.sent / ((Date.now() - upload.startedAt) / 1000) : 0;
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="logo">
+          FIT<span>SCREEN</span>
+        </div>
+        <div className="row">
+          {connError && <span className="sub" style={{ color: "#ff8080" }}>Server not reachable…</span>}
+          <button className="btn btn-ghost" onClick={logout}>
+            Log out
+          </button>
+        </div>
+      </header>
+
+      <main className="container">
+        <div className="grid-2">
+          {/* ---------- Now playing ---------- */}
+          <section className="card" aria-labelledby="np-title">
+            <h2 id="np-title">Now playing on TV</h2>
+            {np ? (
+              <>
+                <div className="status" style={{ marginBottom: 6 }}>
+                  <span className="dot playing" />
+                  <span className="big-line" style={{ margin: 0 }} data-testid="now-playing">
+                    {np.name}
+                  </span>
+                </div>
+                <p className="sub" style={{ margin: "0 0 14px" }}>
+                  Published {ago(np.publishedAt, now)} · {np.muted ? "Sound off" : "Sound on"} · repeats until you stop it
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="big-line" data-testid="now-playing">
+                  Nothing playing
+                </p>
+                <p className="sub" style={{ margin: "0 0 14px" }}>
+                  The TV shows the FITSCREEN logo. Press PUBLISH on a video below.
+                </p>
+              </>
+            )}
+            <button
+              className="btn btn-stop btn-big"
+              disabled={!np || busy === "stop"}
+              onClick={() => run("stop", () => api("/api/stop", jsonInit("POST")), "Stopped")}
+            >
+              ■ STOP
+            </button>
+          </section>
+
+          {/* ---------- TV player status ---------- */}
+          <section className="card" aria-labelledby="tv-title">
+            <h2 id="tv-title">TV player</h2>
+            {!player ? (
+              <p className="sub">Loading…</p>
+            ) : player.paired ? (
+              <>
+                <div className="status" data-testid="player-status">
+                  <span className={`dot ${player.online ? "on" : ""}`} />
+                  {player.online ? "Online" : "Offline"}
+                </div>
+                <p className="sub" style={{ margin: "6px 0 14px" }}>
+                  {player.lastSeen ? `Last contact ${ago(player.lastSeen, now)}` : ""}
+                  {!player.online && " · If the TV keeps playing, it uses the last downloaded video."}
+                </p>
+                <button
+                  className="btn btn-ghost btn-danger"
+                  disabled={busy === "unpair"}
+                  onClick={() => {
+                    if (confirm("Disconnect this TV? It will show a new pairing code.")) {
+                      run("unpair", () => api("/api/pair", jsonInit("DELETE")), "TV disconnected");
+                    }
+                  }}
+                >
+                  Disconnect TV
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="status" data-testid="player-status">
+                  <span className="dot" />
+                  Not connected
+                </div>
+                <p className="sub" style={{ margin: "6px 0 12px" }}>
+                  Open <b>/player</b> on the TV computer, then type the code shown on the TV.
+                </p>
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run("pair", () => api("/api/pair", jsonInit("POST", { code })), "TV connected").then(() => setCode(""));
+                  }}
+                >
+                  <input
+                    className="input code-input"
+                    placeholder="CODE"
+                    maxLength={6}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    aria-label="Pairing code"
+                  />
+                  <button className="btn btn-primary" type="submit" disabled={code.trim().length !== 6 || busy === "pair"}>
+                    Connect
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        </div>
+
+        {/* ---------- Upload ---------- */}
+        <section className="card" aria-labelledby="up-title">
+          <h2 id="up-title">Upload video</h2>
+          <div
+            className={`dropzone ${drag ? "drag" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(true);
+            }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              onFiles(e.dataTransfer.files);
+            }}
+          >
+            {upload ? (
+              <div>
+                <div className="video-name">{upload.name}</div>
+                <div className="progress">
+                  <div style={{ width: `${pct}%` }} />
+                </div>
+                <div className="row" style={{ justifyContent: "center" }}>
+                  <span className="sub">
+                    {pct}% · {formatSize(upload.sent)} of {formatSize(upload.total)}
+                    {speed > 0 ? ` · ${formatSize(speed)}/s` : ""}
+                  </span>
+                  <button className="btn btn-ghost" onClick={() => uploadAbort.current?.abort()}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button className="btn btn-primary btn-big" onClick={() => fileInput.current?.click()}>
+                  ⬆ Upload MP4
+                </button>
+                <p className="sub" style={{ margin: "10px 0 0" }}>
+                  or drag a video here · MP4 only
+                </p>
+              </>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              accept="video/mp4,.mp4"
+              hidden
+              data-testid="file-input"
+              onChange={(e) => onFiles(e.target.files)}
+            />
+          </div>
+        </section>
+
+        {/* ---------- Video list ---------- */}
+        <section className="card" aria-labelledby="list-title">
+          <h2 id="list-title">Videos ({state?.videos.length ?? 0})</h2>
+          <div className="videos">
+            {state && state.videos.length === 0 && <div className="empty">No videos yet. Upload your first ad above.</div>}
+            {state?.videos.map((v) => {
+              const isCurrent = np?.id === v.id;
+              return (
+                <div key={v.id} className={`video-item ${isCurrent ? "current" : ""}`} data-testid="video-item">
+                  <div className="row">
+                    <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                      <div className="row" style={{ gap: 8 }}>
+                        <span className="video-name">{v.name}</span>
+                        {isCurrent && <span className="badge">On TV</span>}
+                      </div>
+                      <div className="sub">
+                        {formatSize(v.size)} · {formatTime(v.createdAt)}
+                      </div>
+                    </div>
+                    <button className="btn btn-ghost" onClick={() => setPreviewId(previewId === v.id ? null : v.id)}>
+                      {previewId === v.id ? "Close preview" : "▶ Preview"}
+                    </button>
+                    <button
+                      className="btn btn-ghost"
+                      title="Play this ad with or without sound on the TV"
+                      disabled={busy === `mute-${v.id}`}
+                      onClick={() => run(`mute-${v.id}`, () => api(`/api/videos/${v.id}`, jsonInit("PATCH", { muted: !v.muted })))}
+                    >
+                      {v.muted ? "🔇 Sound off" : "🔊 Sound on"}
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-danger"
+                      disabled={busy === `del-${v.id}`}
+                      onClick={() => {
+                        if (confirm(`Delete "${v.name}"?${isCurrent ? " It is playing now and will stop." : ""}`)) {
+                          run(`del-${v.id}`, () => api(`/api/videos/${v.id}`, jsonInit("DELETE")), "Deleted");
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      className="btn btn-primary"
+                      disabled={isCurrent || busy === `pub-${v.id}`}
+                      onClick={() =>
+                        run(`pub-${v.id}`, () => api("/api/publish", jsonInit("POST", { videoId: v.id })), "Published — the TV will switch in a few seconds")
+                      }
+                    >
+                      {isCurrent ? "Playing" : "PUBLISH"}
+                    </button>
+                  </div>
+                  {previewId === v.id && (
+                    <div className="preview">
+                      <video src={`/api/videos/${v.id}/file`} controls autoPlay playsInline preload="metadata" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      {toast && (
+        <div className={`toast ${toast.err ? "err" : ""}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </>
+  );
+}

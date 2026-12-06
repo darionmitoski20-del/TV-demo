@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local secrets and data (database + uploaded videos)
+.env
+.env.local
+data/
+
+# OS
+.DS_Store
+Thumbs.db
