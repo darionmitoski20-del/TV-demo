@@ -45,31 +45,52 @@ export function setVideoMuted(id: string, muted: boolean): Video | null {
 export function deleteVideo(id: string): boolean {
   const v = getVideo(id);
   if (!v) return false;
-  if (getSetting("current_video_id") === id) stopPlayback();
+  unpublishVideo(id);
   db().prepare("DELETE FROM videos WHERE id = ?").run(id);
   fs.rmSync(videoPath(id), { force: true });
   return true;
 }
 
-// ---------- Playback ----------
+// ---------- Playback: a list of videos that the TV plays one after another, in a loop ----------
 
+function playlistIds(): string[] {
+  try {
+    const ids = JSON.parse(getSetting("playlist") || "[]");
+    return Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePlaylist(ids: string[]): void {
+  setSetting("playlist", JSON.stringify(ids));
+  setSetting("playlist_changed_at", String(Date.now()));
+}
+
+/** PUBLISH: adds the video to the end of the rotation (no change if it is already there). */
 export function publishVideo(id: string): boolean {
   if (!getVideo(id)) return false;
-  setSetting("current_video_id", id);
-  setSetting("published_at", String(Date.now()));
+  const ids = playlistIds();
+  if (!ids.includes(id)) savePlaylist([...ids, id]);
   return true;
 }
 
-export function stopPlayback(): void {
-  setSetting("current_video_id", null);
-  setSetting("published_at", String(Date.now()));
+/** Removes one video from the rotation. */
+export function unpublishVideo(id: string): void {
+  const ids = playlistIds();
+  if (ids.includes(id)) savePlaylist(ids.filter((x) => x !== id));
 }
 
-export function nowPlaying(): (Video & { publishedAt: number }) | null {
-  const id = getSetting("current_video_id");
-  if (!id) return null;
-  const v = getVideo(id);
-  return v ? { ...v, publishedAt: Number(getSetting("published_at") || 0) } : null;
+/** STOP: removes everything; the TV shows the logo. */
+export function stopPlayback(): void {
+  savePlaylist([]);
+}
+
+/** Videos on the TV, in play order. */
+export function playlist(): Video[] {
+  return playlistIds()
+    .map((id) => getVideo(id))
+    .filter((v): v is Video => v !== null);
 }
 
 // ---------- TV player ----------
@@ -93,9 +114,10 @@ function getDevice(id: string): DeviceRow | undefined {
 }
 
 /** Called by the TV player every few seconds. Registers it the first time and marks it online. */
-export function playerCheckIn(deviceId: string): DeviceRow {
+export function playerCheckIn(deviceId: string, onScreenVideoId: string | null = null): DeviceRow {
   const now = Date.now();
   let d = getDevice(deviceId);
+  if (d && d.paired === 1) setSetting("on_screen_video_id", onScreenVideoId);
   if (!d) {
     db()
       .prepare("INSERT INTO devices (id, pair_code, paired, created_at, last_seen) VALUES (?, ?, 0, ?, ?)")
@@ -131,8 +153,9 @@ export function unpairAll(): void {
   db().prepare("DELETE FROM devices WHERE paired = 1").run();
 }
 
-export function playerStatus(): { paired: boolean; online: boolean; lastSeen: number | null } {
+export function playerStatus(): { paired: boolean; online: boolean; lastSeen: number | null; onScreenVideoId: string | null } {
   const d = db().prepare("SELECT * FROM devices WHERE paired = 1 LIMIT 1").get() as DeviceRow | undefined;
-  if (!d) return { paired: false, online: false, lastSeen: null };
-  return { paired: true, online: Date.now() - d.last_seen < ONLINE_WINDOW_MS, lastSeen: d.last_seen };
+  if (!d) return { paired: false, online: false, lastSeen: null, onScreenVideoId: null };
+  const online = Date.now() - d.last_seen < ONLINE_WINDOW_MS;
+  return { paired: true, online, lastSeen: d.last_seen, onScreenVideoId: online ? getSetting("on_screen_video_id") : null };
 }

@@ -48,7 +48,7 @@
   const RETRY_MS = 5000;
   const CACHE_NAME = "fitscreen-videos-v1";
   const KEY_DEVICE = "fitscreen.deviceId";
-  const KEY_CURRENT = "fitscreen.current";
+  const KEY_PLAYLIST = "fitscreen.playlist";
 
   const $ = (id) => document.getElementById(id);
   const video = $("video");
@@ -69,11 +69,13 @@
 
   const hasCache = typeof caches !== "undefined";
   const cacheKey = (id) => new URL(`/__fitscreen_cache__/${id}`, location.origin).toString();
+  const memoryBlobs = new Map(); // fallback when the Cache API is not available
 
   function showScreen(name) { // "loading" | "pair" | "idle" | "video"
     for (const id of ["loading", "pair", "idle"]) $(id).classList.toggle("show", id === name);
     video.classList.toggle("show", name === "video");
   }
+  const isShown = (id) => $(id).classList.contains("show");
   let infoTimer = null;
   function setInfo(text, ms) {
     clearTimeout(infoTimer);
@@ -82,30 +84,45 @@
     if (text && ms) infoTimer = setTimeout(() => setInfo(""), ms);
   }
 
-  // ---------- playback ----------
-  let current = null;      // { videoId, muted, publishedAt } that is on screen now
-  let wanted = null;       // what the server wants on screen
-  let downloading = null;  // videoId being downloaded
-  let objectUrl = null;
-  let online = true;
+  // ---------- state ----------
+  let playlist = [];        // [{ videoId, name, size, muted, url }] in play order (from the server)
+  const ready = new Map();  // videoId -> object URL of the downloaded video
+  let currentId = null;     // video on screen now
+  let downloadingId = null;
   let soundBlocked = false;
 
+  const itemOf = (id) => playlist.find((p) => p.videoId === id) || null;
+
+  // ---------- local copies ----------
   async function getCachedBlob(id) {
     if (hasCache) {
       try {
-        const cache = await caches.open(CACHE_NAME);
-        const res = await cache.match(cacheKey(id));
+        const res = await (await caches.open(CACHE_NAME)).match(cacheKey(id));
         if (res) return await res.blob();
       } catch {}
     }
     return memoryBlobs.get(id) || null;
   }
-  const memoryBlobs = new Map(); // fallback when the Cache API is not available
 
-  async function download(play) {
-    const res = await fetch(play.url, { cache: "no-store" });
+  async function saveBlob(id, blob) {
+    if (hasCache) {
+      try {
+        await (await caches.open(CACHE_NAME)).put(cacheKey(id), new Response(blob, { headers: { "content-type": "video/mp4" } }));
+        return;
+      } catch {}
+    }
+    memoryBlobs.set(id, blob);
+  }
+
+  async function removeLocal(id) {
+    memoryBlobs.delete(id);
+    if (hasCache) { try { await (await caches.open(CACHE_NAME)).delete(cacheKey(id)); } catch {} }
+  }
+
+  async function download(item) {
+    const res = await fetch(item.url, { cache: "no-store" });
     if (!res.ok || !res.body) throw new Error("Download failed: " + res.status);
-    const total = Number(res.headers.get("content-length")) || play.size || 0;
+    const total = Number(res.headers.get("content-length")) || item.size || 0;
     const reader = res.body.getReader();
     const parts = [];
     let got = 0, lastShown = 0;
@@ -114,47 +131,41 @@
       if (done) break;
       parts.push(value);
       got += value.length;
-      if (total && !current && Date.now() - lastShown > 300) { // progress only when no ad is on screen
+      if (total && !currentId && Date.now() - lastShown > 300) { // progress only when no ad is on screen
         lastShown = Date.now();
-        setInfo(`Downloading new ad… ${Math.floor((got / total) * 100)}%`);
+        setInfo(`Downloading ad… ${Math.floor((got / total) * 100)}%`);
       }
     }
     if (total && got !== total) throw new Error("Download incomplete");
-    const blob = new Blob(parts, { type: "video/mp4" });
-    if (hasCache) {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(cacheKey(play.videoId), new Response(blob, { headers: { "content-type": "video/mp4" } }));
-      } catch (e) { memoryBlobs.set(play.videoId, blob); }
-    } else {
-      memoryBlobs.clear();
-      memoryBlobs.set(play.videoId, blob);
-    }
-    return blob;
+    return new Blob(parts, { type: "video/mp4" });
   }
 
-  async function removeOtherCached(keepId) {
-    for (const id of memoryBlobs.keys()) if (id !== keepId) memoryBlobs.delete(id);
-    if (!hasCache) return;
+  // Downloads the videos of the list one at a time, in play order.
+  async function downloadMissing() {
+    if (downloadingId) return;
+    const item = playlist.find((p) => !ready.has(p.videoId));
+    if (!item) return;
+    downloadingId = item.videoId;
     try {
-      const cache = await caches.open(CACHE_NAME);
-      for (const req of await cache.keys()) if (!req.url.endsWith("/" + keepId)) await cache.delete(req);
-    } catch {}
+      let blob = await getCachedBlob(item.videoId);
+      if (!blob) {
+        blob = await download(item);
+        await saveBlob(item.videoId, blob);
+      }
+      if (itemOf(item.videoId)) {
+        ready.set(item.videoId, URL.createObjectURL(blob));
+        if (!currentId) { setInfo(""); playFrom(null); }
+      }
+      downloadingId = null;
+      downloadMissing(); // next one
+    } catch (e) {
+      console.warn("[FITSCREEN]", e);
+      downloadingId = null;
+      if (!currentId) setInfo("Download interrupted, retrying…", 4000); // next poll tries again
+    }
   }
 
-  async function startVideo(blob, play) {
-    const oldUrl = objectUrl;
-    objectUrl = URL.createObjectURL(blob);
-    video.loop = true;
-    video.controls = false;
-    video.src = objectUrl;
-    current = { videoId: play.videoId, muted: !!play.muted, publishedAt: play.publishedAt };
-    store.set(KEY_CURRENT, JSON.stringify(current));
-    showScreen("video");
-    await playWithSound(play.muted);
-    if (oldUrl) URL.revokeObjectURL(oldUrl);
-  }
-
+  // ---------- playback ----------
   async function playWithSound(muted) {
     video.muted = !!muted;
     soundBlocked = false;
@@ -171,65 +182,98 @@
     }
   }
 
-  async function ensurePlaying(play) {
-    wanted = play;
-    if (current && current.videoId === play.videoId) {
-      // Same video: only follow sound on/off changes.
-      if (current.muted !== !!play.muted) {
-        current.muted = !!play.muted;
-        store.set(KEY_CURRENT, JSON.stringify(current));
-        if (play.muted) { video.muted = true; soundBlocked = false; setInfo(""); }
-        else await playWithSound(false);
-      }
-      if (video.paused) video.play().catch(() => {});
-      return;
-    }
-    if (downloading === play.videoId) return;
-    downloading = play.videoId;
-    try {
-      let blob = await getCachedBlob(play.videoId);
-      if (!blob) blob = await download(play);
-      // Publish may have changed while downloading; only start if still wanted.
-      if (wanted && wanted.videoId === play.videoId) {
-        setInfo("");
-        await startVideo(blob, wanted);
-        removeOtherCached(play.videoId);
-      }
-    } catch (e) {
-      console.warn("[FITSCREEN]", e);
-      if (!current) setInfo("Download interrupted, retrying…", 4000); // next poll tries again; old video keeps playing
-    } finally {
-      downloading = null;
-    }
+  function startItem(item) {
+    currentId = item.videoId;
+    video.controls = false;
+    video.loop = playlist.length === 1; // one video: loop it; several: "ended" moves to the next
+    const url = ready.get(item.videoId);
+    if (video.src !== url) video.src = url;
+    else video.currentTime = 0;
+    showScreen("video");
+    playWithSound(item.muted);
   }
 
-  function stopVideo(screen) {
-    wanted = null;
-    current = null;
-    store.set(KEY_CURRENT, null);
+  /** Plays the next downloaded video after `afterId` (wraps around). */
+  function playFrom(afterId) {
+    if (!playlist.length) return;
+    const start = afterId ? playlist.findIndex((p) => p.videoId === afterId) : -1;
+    for (let i = 1; i <= playlist.length; i++) {
+      const item = playlist[(start + i + playlist.length) % playlist.length];
+      if (ready.has(item.videoId)) { startItem(item); return; }
+    }
+    // Nothing downloaded yet: show the logo while downloading.
+    currentId = null;
+    video.removeAttribute("src");
+    video.load();
+    showScreen("idle");
+  }
+
+  video.addEventListener("ended", () => playFrom(currentId));
+
+  function stopAll(screen) {
+    playlist = [];
+    store.set(KEY_PLAYLIST, null);
+    currentId = null;
     video.pause();
     video.removeAttribute("src");
     video.load();
-    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    for (const url of ready.values()) URL.revokeObjectURL(url);
+    ready.clear();
     soundBlocked = false;
     setInfo("");
     showScreen(screen);
   }
 
+  /** Called with the list from the server (or from the local copy at start). */
+  function applyPlaylist(list) {
+    const before = currentId ? playlist.findIndex((p) => p.videoId === currentId) : -1;
+    const oldList = playlist;
+    playlist = list;
+    store.set(KEY_PLAYLIST, JSON.stringify(list));
+
+    // Forget videos that were removed from the list.
+    for (const [id, url] of ready) {
+      if (!itemOf(id)) { URL.revokeObjectURL(url); ready.delete(id); removeLocal(id); }
+    }
+
+    if (currentId && itemOf(currentId)) {
+      // Keep playing the current video; just follow changes.
+      video.loop = playlist.length === 1;
+      const item = itemOf(currentId);
+      if (!item.muted && video.muted && !soundBlocked) playWithSound(false);
+      if (item.muted && !video.muted) { video.muted = true; soundBlocked = false; setInfo(""); }
+      if (video.paused && !video.ended) video.play().catch(() => {});
+    } else if (currentId) {
+      // The video on screen was removed: go to the next one in the old order.
+      const prev = before > 0 ? oldList[before - 1] : null;
+      currentId = null;
+      playFrom(prev && itemOf(prev.videoId) ? prev.videoId : null);
+    } else if (!currentId) {
+      playFrom(null);
+    }
+    downloadMissing();
+  }
+
   video.addEventListener("error", async () => {
-    // Broken file in the cache: delete it so it is downloaded again.
-    if (!current) return;
-    const id = current.videoId;
+    // Broken local copy: delete it so it is downloaded again.
+    if (!currentId) return;
+    const id = currentId;
     console.warn("[FITSCREEN] video error, re-downloading", id);
-    memoryBlobs.delete(id);
-    if (hasCache) { try { (await caches.open(CACHE_NAME)).delete(cacheKey(id)); } catch {} }
-    current = null;
+    const url = ready.get(id);
+    if (url) URL.revokeObjectURL(url);
+    ready.delete(id);
+    await removeLocal(id);
+    playFrom(id);
+    downloadMissing();
   });
-  // Safety net: if the video stops for any reason, start it again.
-  video.addEventListener("pause", () => { if (current && !video.ended) setTimeout(() => current && video.paused && video.play().catch(() => {}), 1000); });
+  // Safety net: if the video stops for any other reason, start it again.
+  video.addEventListener("pause", () => {
+    if (currentId && !video.ended) setTimeout(() => currentId && video.paused && !video.ended && video.play().catch(() => {}), 1000);
+  });
 
   // ---------- talking to the server ----------
   let pollTimer = null;
+  let online = true;
   async function poll() {
     clearTimeout(pollTimer);
     let next = POLL_MS;
@@ -237,28 +281,27 @@
       const res = await fetch("/api/player/poll", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ deviceId }),
+        body: JSON.stringify({ deviceId, onScreen: currentId }),
         cache: "no-store",
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      if (!online) { online = true; if (!soundBlocked && !downloading) setInfo(current ? "" : "Back online", 3000); }
+      if (!online) { online = true; if (!currentId && !soundBlocked && !downloadingId) setInfo("Back online", 3000); }
       if (!data.paired) {
-        if (current || !$("pair").classList.contains("show")) stopVideo("pair");
+        if (currentId || playlist.length || !isShown("pair")) stopAll("pair");
         $("code").textContent = data.code;
-      } else if (!data.play) {
-        if (current || !$("idle").classList.contains("show")) stopVideo("idle");
+      } else if (!data.playlist.length) {
+        if (currentId || playlist.length || !isShown("idle")) stopAll("idle");
       } else {
-        // Nothing on screen yet: show the logo while the first video downloads.
-        if (!current && !$("idle").classList.contains("show")) showScreen("idle");
-        ensurePlaying(data.play);
+        if (!currentId && (isShown("loading") || isShown("pair"))) showScreen("idle");
+        applyPlaylist(data.playlist);
       }
     } catch (e) {
       // No internet or server down: keep playing what we have and try again.
       // (No message over a playing ad, so viewers never see it.)
       online = false;
-      if (!current && !soundBlocked && !downloading) setInfo("Offline — reconnecting…");
-      if ($("loading").classList.contains("show")) showScreen("idle");
+      if (!currentId && !soundBlocked && !downloadingId) setInfo("Offline — reconnecting…");
+      if (isShown("loading")) showScreen("idle");
       next = RETRY_MS;
     }
     pollTimer = setTimeout(poll, next);
@@ -267,12 +310,16 @@
 
   // ---------- start ----------
   async function boot() {
-    // Start the last video right away from the local copy (works even with no internet).
+    // Start the last list right away from the local copies (works even with no internet).
     try {
-      const saved = JSON.parse(store.get(KEY_CURRENT) || "null");
-      if (saved && saved.videoId) {
-        const blob = await getCachedBlob(saved.videoId);
-        if (blob) { wanted = saved; await startVideo(blob, saved); }
+      const saved = JSON.parse(store.get(KEY_PLAYLIST) || "null");
+      if (Array.isArray(saved) && saved.length) {
+        playlist = saved;
+        for (const item of saved) {
+          const blob = await getCachedBlob(item.videoId);
+          if (blob) ready.set(item.videoId, URL.createObjectURL(blob));
+        }
+        playFrom(null);
       }
     } catch {}
     poll();
@@ -283,7 +330,8 @@
     if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
-    if (soundBlocked && current && !current.muted) { video.muted = false; soundBlocked = false; setInfo(""); video.play().catch(() => {}); }
+    const item = itemOf(currentId);
+    if (soundBlocked && item && !item.muted) { video.muted = false; soundBlocked = false; setInfo(""); video.play().catch(() => {}); }
   });
 
   // Hide the mouse pointer when it is not moving.
@@ -305,7 +353,7 @@
   keepAwake();
 
   // For automated tests
-  window.__fitscreen = { get current() { return current; }, deviceId };
+  window.__fitscreen = { get currentId() { return currentId; }, get readyIds() { return [...ready.keys()]; }, deviceId };
 
   boot();
 })();

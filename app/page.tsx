@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Video = { id: string; name: string; size: number; muted: boolean; createdAt: number };
-type NowPlaying = (Video & { publishedAt: number }) | null;
-type PlayerStatus = { paired: boolean; online: boolean; lastSeen: number | null };
-type State = { videos: Video[]; nowPlaying: NowPlaying; player: PlayerStatus; serverTime: number };
+type PlayerStatus = { paired: boolean; online: boolean; lastSeen: number | null; onScreenVideoId: string | null };
+type State = { videos: Video[]; playlist: Video[]; player: PlayerStatus; serverTime: number };
 type UploadProgress = { name: string; sent: number; total: number; startedAt: number };
 
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB pieces (Cloudflare Tunnel limit is 100 MB per request)
@@ -150,7 +149,8 @@ export default function Dashboard() {
     window.location.href = "/login";
   }
 
-  const np = state?.nowPlaying ?? null;
+  const onTv = state?.playlist ?? [];
+  const onScreenId = state?.player.onScreenVideoId ?? null;
   const player = state?.player;
   const now = state?.serverTime ?? Date.now();
   const pct = upload ? Math.floor((upload.sent / upload.total) * 100) : 0;
@@ -175,16 +175,33 @@ export default function Dashboard() {
           {/* ---------- Now playing ---------- */}
           <section className="card" aria-labelledby="np-title">
             <h2 id="np-title">Now playing on TV</h2>
-            {np ? (
+            {onTv.length ? (
               <>
-                <div className="status" style={{ marginBottom: 6 }}>
-                  <span className="dot playing" />
-                  <span className="big-line" style={{ margin: 0 }} data-testid="now-playing">
-                    {np.name}
-                  </span>
-                </div>
-                <p className="sub" style={{ margin: "0 0 14px" }}>
-                  Published {ago(np.publishedAt, now)} · {np.muted ? "Sound off" : "Sound on"} · repeats until you stop it
+                <ol className="playlist" data-testid="now-playing">
+                  {onTv.map((v, i) => (
+                    <li key={v.id} className={v.id === onScreenId ? "on-screen" : ""}>
+                      <span className="pl-num">{i + 1}</span>
+                      <span className="pl-name">
+                        {v.name}
+                        <span className="sub">
+                          {v.id === onScreenId ? " · ▶ on screen now" : ""}
+                          {v.muted ? " · sound off" : ""}
+                        </span>
+                      </span>
+                      <button
+                        className="btn btn-ghost btn-danger"
+                        disabled={busy === `unpub-${v.id}`}
+                        onClick={() => run(`unpub-${v.id}`, () => api("/api/unpublish", jsonInit("POST", { videoId: v.id })), "Removed from TV")}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <p className="sub" style={{ margin: "10px 0 14px" }}>
+                  {onTv.length === 1
+                    ? "This video repeats until you stop it. PUBLISH more videos to play them one after another."
+                    : `These ${onTv.length} videos play one after another, in a loop.`}
                 </p>
               </>
             ) : (
@@ -199,10 +216,10 @@ export default function Dashboard() {
             )}
             <button
               className="btn btn-stop btn-big"
-              disabled={!np || busy === "stop"}
+              disabled={!onTv.length || busy === "stop"}
               onClick={() => run("stop", () => api("/api/stop", jsonInit("POST")), "Stopped")}
             >
-              ■ STOP
+              ■ STOP ALL
             </button>
           </section>
 
@@ -325,14 +342,15 @@ export default function Dashboard() {
           <div className="videos">
             {state && state.videos.length === 0 && <div className="empty">No videos yet. Upload your first ad above.</div>}
             {state?.videos.map((v) => {
-              const isCurrent = np?.id === v.id;
+              const pos = onTv.findIndex((p) => p.id === v.id);
+              const isCurrent = pos >= 0;
               return (
                 <div key={v.id} className={`video-item ${isCurrent ? "current" : ""}`} data-testid="video-item">
                   <div className="row">
                     <div style={{ minWidth: 0, flex: "1 1 220px" }}>
                       <div className="row" style={{ gap: 8 }}>
                         <span className="video-name">{v.name}</span>
-                        {isCurrent && <span className="badge">On TV</span>}
+                        {isCurrent && <span className="badge">On TV #{pos + 1}</span>}
                       </div>
                       <div className="sub">
                         {formatSize(v.size)} · {formatTime(v.createdAt)}
@@ -353,22 +371,36 @@ export default function Dashboard() {
                       className="btn btn-ghost btn-danger"
                       disabled={busy === `del-${v.id}`}
                       onClick={() => {
-                        if (confirm(`Delete "${v.name}"?${isCurrent ? " It is playing now and will stop." : ""}`)) {
+                        if (confirm(`Delete "${v.name}"?${isCurrent ? " It will be removed from the TV." : ""}`)) {
                           run(`del-${v.id}`, () => api(`/api/videos/${v.id}`, jsonInit("DELETE")), "Deleted");
                         }
                       }}
                     >
                       Delete
                     </button>
-                    <button
-                      className="btn btn-primary"
-                      disabled={isCurrent || busy === `pub-${v.id}`}
-                      onClick={() =>
-                        run(`pub-${v.id}`, () => api("/api/publish", jsonInit("POST", { videoId: v.id })), "Published — the TV will switch in a few seconds")
-                      }
-                    >
-                      {isCurrent ? "Playing" : "PUBLISH"}
-                    </button>
+                    {isCurrent ? (
+                      <button
+                        className="btn"
+                        disabled={busy === `unpub-${v.id}`}
+                        onClick={() => run(`unpub-${v.id}`, () => api("/api/unpublish", jsonInit("POST", { videoId: v.id })), "Removed from TV")}
+                      >
+                        Remove from TV
+                      </button>
+                    ) : (
+                      <button
+                        className="btn btn-primary"
+                        disabled={busy === `pub-${v.id}`}
+                        onClick={() =>
+                          run(
+                            `pub-${v.id}`,
+                            () => api("/api/publish", jsonInit("POST", { videoId: v.id })),
+                            onTv.length ? "Added — it plays after the other videos" : "Published — the TV starts in a few seconds"
+                          )
+                        }
+                      >
+                        PUBLISH
+                      </button>
+                    )}
                   </div>
                   {previewId === v.id && (
                     <div className="preview">
