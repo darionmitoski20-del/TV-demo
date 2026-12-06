@@ -80,6 +80,19 @@ Vizio SmartCast нема прелистувач и Android апликации, �
 **Еден чекор останува рачен:** по рестарт мора повторно да стиснеш **⋮ → Cast → Vizio**. Windows/Chrome не дозволуваат Cast да се вклучи сам.
 Совети: во Windows вклучи *автоматска најава* и во Power settings стави **Sleep: Never**.
 
+## Ажурирање без повторно симнување
+
+Ова го правиш **еднаш**, наместо ZIP:
+
+1. Во PowerShell инсталирај Git: `winget install --id Git.Git -e` (стисни **Yes** ако Windows праша), па затвори го и отвори го PowerShell повторно.
+2. Симни го проектот со Git:
+   ```
+   git clone https://github.com/darionmitoski20-del/TV-demo.git C:\fitscreen
+   ```
+3. Ако веќе имаш стара папка со видеа, копирај ги `.env.local` и папката `data` од старата во `C:\fitscreen`. Така ги задржуваш лозинката, видеата и спарувањето со ТВ.
+
+Од тогаш, кога ќе има нова верзија: затвори го прозорецот на серверот → двоен клик на **`update.bat`** → пушти **`start-server.bat`**.
+
 ## Што се случува кога...
 
 | Ситуација | Резултат |
@@ -125,7 +138,7 @@ npm run build      production build (повторно по секоја пром
 npm run start      production сервер
 ```
 
-По `git pull` или промена на кодот, избриши ја папката `.next` (или изврши `npm run build`) за `start-server.bat` повторно да ја изгради апликацијата.
+`update.bat` прави `git pull`, ја брише `.next` и прави `npm install`. После тоа `start-server.bat` сам ја гради новата верзија.
 
 ## Следен чекор: Android TV плеер
 
