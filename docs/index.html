@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>FITSCREEN demo</title>
-<meta name="claude:search" content="A demo of the FITSCREEN TV player for gym digital signage. It shows a sample gym logo, a live clock, sample weather and scrolling text on the left and bottom, with ad videos playing one after another on the right. A small bar switches between the logo-plus-video layout and full-screen video." />
+<meta name="claude:search" content="A demo of the FITSCREEN TV player for gym digital signage. It shows a sample gym logo, a live clock, sample weather and scrolling text on the left and bottom, with five sample ads for local businesses playing one after another on the right. A small bar switches between the logo-plus-video layout and full-screen video." />
 <link rel="icon" href="data:," />
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
@@ -103,7 +103,7 @@
   #demobar button.on { background: #1e6bff; border-color: #1e6bff; }
   body.hide-cursor #demobar { opacity: 0; }
 </style>
-<div id="demobar"><span>Demo · sample gym and weather</span><button data-l="split" class="on">Logo + video</button><button data-l="full">Full screen</button><button data-fs>⛶ Fullscreen</button></div>
+<div id="demobar"><span>Demo · sample gym, weather and ads</span><button data-l="split" class="on">Logo + video</button><button data-l="full">Full screen</button><button data-fs>⛶ Fullscreen</button></div>
 <script>
 {
   // Demo only: answers the player's server questions in the page itself.
@@ -116,8 +116,11 @@
     screen: { layout, gymName: "Iron Peak Gym", logoUrl: "logo.png", weather,
       ticker: ["New members: first month 50% off!", "Open 24/7, every day of the year", "Ask the front desk about personal training"] },
     playlist: [
-      { videoId: "a".repeat(32), name: "ad1.mp4", size: 193299, muted: true, url: "ad1.mp4" },
-      { videoId: "b".repeat(32), name: "ad2.mp4", size: 60410, muted: true, url: "ad2.mp4" } ] });
+      { videoId: "11111111111111111111111111111111", name: "Peak Fuel (supplements)", size: 106696, muted: true, url: "ad1.mp4" },
+      { videoId: "22222222222222222222222222222222", name: "Green Lane (smoothies)", size: 110442, muted: true, url: "ad2.mp4" },
+      { videoId: "33333333333333333333333333333333", name: "Motion PT (physical therapy)", size: 119938, muted: true, url: "ad3.mp4" },
+      { videoId: "44444444444444444444444444444444", name: "Sharp Line (barber)", size: 115396, muted: true, url: "ad4.mp4" },
+      { videoId: "55555555555555555555555555555555", name: "Gloss Garage (detailing)", size: 109271, muted: true, url: "ad5.mp4" } ] });
   const realFetch = window.fetch.bind(window);
   window.fetch = (u, init) => String(u).includes("/api/player/poll")
     ? Promise.resolve(new Response(JSON.stringify(answer()), { headers: { "content-type": "application/json" } }))
