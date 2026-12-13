@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FITSCREEN demo</title>
+<meta name="claude:search" content="A demo of the FITSCREEN TV player for gym digital signage. It shows a sample gym logo, a live clock, sample weather and scrolling text on the left and bottom, with ad videos playing one after another on the right. A small bar switches between the logo-plus-video layout and full-screen video." />
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body.hide-cursor, body.hide-cursor * { cursor: none !important; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4vh 4vw; }
+  .screen.show { display: flex; }
+  .logo { font-weight: 900; letter-spacing: .04em; font-size: 9vw; line-height: 1; }
+  .logo span { color: #1e6bff; }
+  .small-logo { font-size: 3.2vw; margin-bottom: 5vh; }
+  .title { font-size: 3vw; font-weight: 700; margin: 0 0 3vh; }
+  .code { font-size: 12vw; font-weight: 900; letter-spacing: .18em; color: #fff; padding: 1vh 4vw; border: .5vw solid #1e6bff; border-radius: 2vw; margin: 0 0 4vh; font-variant-numeric: tabular-nums; }
+  .hint { font-size: 1.8vw; color: #8b95a7; max-width: 70vw; line-height: 1.4; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
+  video.show { display: block; }
+  video::-webkit-media-controls { display: none !important; }
+  /* Small corner info: only visible while downloading, offline, or when sound needs a click */
+  #info { position: fixed; right: 1.2vw; bottom: 1.2vw; font-size: 1.2vw; color: #8b95a7; background: rgba(0,0,0,.6);
+    padding: .5vw .9vw; border-radius: .6vw; display: none; z-index: 5; }
+  #info.show { display: block; }
+
+  /* ---------- Split layout: gym logo + clock + weather left, ad right, scrolling text at the bottom ---------- */
+  :root { --side: 0px; --tick: 0px; }
+  body.split { --side: 27vw; }
+  body.split.has-ticker { --tick: 8vh; }
+  body.split video, body.split #idle { left: var(--side); bottom: var(--tick); width: calc(100vw - var(--side)); height: calc(100vh - var(--tick)); box-sizing: border-box; }
+  body.split #idle .logo { font-size: 6vw; }
+  #side, #ticker { display: none; }
+  body.split #side { display: flex; }
+  body.split.has-ticker #ticker { display: block; }
+  #side { position: fixed; left: 0; top: 0; bottom: 0; width: var(--side); flex-direction: column; align-items: stretch;
+    padding: 3.2vh 1.8vw; gap: 2.6vh; box-sizing: border-box; z-index: 2;
+    background: linear-gradient(180deg, #0b1e4a 0%, #071131 55%, #03060f 100%); border-right: .35vw solid #1e6bff; }
+  #brand { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh; min-height: 24vh;
+    background: rgba(255,255,255,.06); border-radius: 1vw; padding: 2vh 1vw; }
+  #logo { max-width: 100%; max-height: 18vh; object-fit: contain; display: none; }
+  #logo.show { display: block; }
+  #gym { font-weight: 900; font-size: 2.1vw; text-align: center; text-transform: uppercase; letter-spacing: .05em; line-height: 1.1; }
+  #clock { text-align: center; }
+  #time { font-size: 5vw; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  #time small { font-size: 1.6vw; font-weight: 800; margin-left: .4vw; color: #9cc0ff; }
+  #date { font-size: 1.7vw; font-weight: 700; color: #9cc0ff; margin-top: .8vh; }
+  #wx { flex: 1; display: none; flex-direction: column; gap: 1.2vh; background: rgba(255,255,255,.06); border-radius: 1vw; padding: 2vh 1.2vw; min-height: 0; }
+  #wx.show { display: flex; }
+  .wx-head { font-size: 1.05vw; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #9cc0ff; }
+  .wx-now { display: flex; align-items: center; gap: 1vw; }
+  .wx-now .ico { font-size: 4.4vw; line-height: 1; }
+  .wx-now .tmp { font-size: 4.6vw; font-weight: 900; line-height: 1; }
+  .wx-now .tmp sup { font-size: 1.8vw; vertical-align: top; }
+  .wx-days { display: grid; gap: .6vh; margin-top: 1.5vh; }
+  .wx-day { display: grid; grid-template-columns: 4.2vw 2.6vw 1fr; align-items: center; font-size: 1.45vw; font-weight: 700;
+    background: rgba(0,0,0,.25); border-radius: .6vw; padding: .7vh .8vw; }
+  .wx-day .hl { text-align: right; font-variant-numeric: tabular-nums; }
+  .wx-day .hl span { color: #8b95a7; font-weight: 600; }
+  #ticker { position: fixed; left: var(--side); right: 0; bottom: 0; height: var(--tick); overflow: hidden; z-index: 2;
+    background: #fff; color: #061433; white-space: nowrap; }
+  #ticker::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .8vw; background: #1e6bff; z-index: 1; }
+  #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: var(--tick);
+    animation: ticker linear infinite; will-change: transform; }
+  #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
+  @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+  #pair { z-index: 10; background: #000; }
+</style>
+</head>
+<body>
+  <div id="loading" class="screen show"><div class="logo">FIT<span>SCREEN</span></div></div>
+
+  <div id="pair" class="screen">
+    <div class="logo small-logo">FIT<span>SCREEN</span></div>
+    <p class="title">Connect this TV</p>
+    <div class="code" id="code">······</div>
+    <p class="hint">Open FITSCREEN Admin on your laptop or phone and type this code in the “TV player” box.</p>
+  </div>
+
+  <div id="idle" class="screen"><div class="logo">FIT<span>SCREEN</span></div></div>
+
+  <aside id="side">
+    <div id="brand"><img id="logo" alt="" /><div id="gym"></div></div>
+    <div id="clock"><div id="time"></div><div id="date"></div></div>
+    <div id="wx">
+      <div class="wx-head" id="wx-city"></div>
+      <div class="wx-now"><span class="ico" id="wx-ico"></span><span class="tmp" id="wx-tmp"></span></div>
+      <div class="wx-days" id="wx-days"></div>
+    </div>
+  </aside>
+  <div id="ticker"><div id="ticker-inner"></div></div>
+
+  <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
+  <div id="info"></div>
+
+<style>
+  #demobar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 6px; align-items: center;
+    background: rgba(10,14,24,.88); border: 1px solid #2c3545; border-radius: 12px; padding: 6px; font: 600 14px system-ui, sans-serif; transition: opacity .4s; }
+  #demobar span { color: #8b95a7; padding: 0 8px; }
+  #demobar button { font: inherit; color: #fff; background: #151922; border: 1px solid #2c3545; border-radius: 8px; padding: 9px 14px; cursor: pointer; min-height: 40px; }
+  #demobar button.on { background: #1e6bff; border-color: #1e6bff; }
+  body.hide-cursor #demobar { opacity: 0; }
+</style>
+<div id="demobar"><span>Demo · sample gym and weather</span><button data-l="split" class="on">Logo + video</button><button data-l="full">Full screen</button><button data-fs>⛶ Fullscreen</button></div>
+<script>
+{
+  // Demo only: answers the player's server questions in the page itself.
+  let layout = "split";
+  const today = new Date();
+  const iso = (i) => { const d = new Date(today); d.setDate(d.getDate() + i); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+  const weather = { city: "Wallington, New Jersey", unit: "F", current: { temp: 42, code: 2 },
+    days: [[44,31,2],[47,33,3],[50,37,61],[49,36,0]].map(([max,min,code], i) => ({ date: iso(i), max, min, code })), fetchedAt: Date.now() };
+  const answer = () => ({ paired: true,
+    screen: { layout, gymName: "Iron Peak Gym", logoUrl: "logo.png", weather,
+      ticker: ["New members: first month 50% off!", "Open 24/7, every day of the year", "Ask the front desk about personal training"] },
+    playlist: [
+      { videoId: "a".repeat(32), name: "ad1.mp4", size: 193299, muted: true, url: "ad1.mp4" },
+      { videoId: "b".repeat(32), name: "ad2.mp4", size: 60410, muted: true, url: "ad2.mp4" } ] });
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (u, init) => String(u).includes("/api/player/poll")
+    ? Promise.resolve(new Response(JSON.stringify(answer()), { headers: { "content-type": "application/json" } }))
+    : realFetch(u, init);
+  document.getElementById("demobar").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.fs !== undefined) { document.documentElement.requestFullscreen?.().catch(() => {}); return; }
+    layout = b.dataset.l;
+    document.querySelectorAll("#demobar [data-l]").forEach((x) => x.classList.toggle("on", x === b));
+    window.dispatchEvent(new Event("online")); // ask again right away
+  });
+}
+</script>
+<script>
+(() => {
+  "use strict";
+  const POLL_MS = 3000;
+  const RETRY_MS = 5000;
+  const CACHE_NAME = "fitscreen-videos-v1";
+  const KEY_DEVICE = "fitscreen.deviceId";
+  const KEY_PLAYLIST = "fitscreen.playlist";
+
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const info = $("info");
+
+  // ---------- small helpers ----------
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+  };
+  function randomId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  let deviceId = store.get(KEY_DEVICE);
+  if (!deviceId || !/^[A-Za-z0-9-]{16,64}$/.test(deviceId)) { deviceId = randomId(); store.set(KEY_DEVICE, deviceId); }
+
+  const hasCache = typeof caches !== "undefined";
+  const cacheKey = (id) => new URL(`/__fitscreen_cache__/${id}`, location.origin).toString();
+  const memoryBlobs = new Map(); // fallback when the Cache API is not available
+
+  function showScreen(name) { // "loading" | "pair" | "idle" | "video"
+    for (const id of ["loading", "pair", "idle"]) $(id).classList.toggle("show", id === name);
+    video.classList.toggle("show", name === "video");
+  }
+  const isShown = (id) => $(id).classList.contains("show");
+  let infoTimer = null;
+  function setInfo(text, ms) {
+    clearTimeout(infoTimer);
+    info.textContent = text || "";
+    info.classList.toggle("show", !!text);
+    if (text && ms) infoTimer = setTimeout(() => setInfo(""), ms);
+  }
+
+  // ---------- state ----------
+  let playlist = [];        // [{ videoId, name, size, muted, url }] in play order (from the server)
+  const ready = new Map();  // videoId -> object URL of the downloaded video
+  let currentId = null;     // video on screen now
+  let downloadingId = null;
+  let soundBlocked = false;
+
+  const itemOf = (id) => playlist.find((p) => p.videoId === id) || null;
+
+  // ---------- local copies ----------
+  async function getCachedBlob(id) {
+    if (hasCache) {
+      try {
+        const res = await (await caches.open(CACHE_NAME)).match(cacheKey(id));
+        if (res) return await res.blob();
+      } catch {}
+    }
+    return memoryBlobs.get(id) || null;
+  }
+
+  async function saveBlob(id, blob) {
+    if (hasCache) {
+      try {
+        await (await caches.open(CACHE_NAME)).put(cacheKey(id), new Response(blob, { headers: { "content-type": "video/mp4" } }));
+        return;
+      } catch {}
+    }
+    memoryBlobs.set(id, blob);
+  }
+
+  async function removeLocal(id) {
+    memoryBlobs.delete(id);
+    if (hasCache) { try { await (await caches.open(CACHE_NAME)).delete(cacheKey(id)); } catch {} }
+  }
+
+  async function download(item) {
+    const res = await fetch(item.url, { cache: "no-store" });
+    if (!res.ok || !res.body) throw new Error("Download failed: " + res.status);
+    const total = Number(res.headers.get("content-length")) || item.size || 0;
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0, lastShown = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      if (total && !currentId && Date.now() - lastShown > 300) { // progress only when no ad is on screen
+        lastShown = Date.now();
+        setInfo(`Downloading ad… ${Math.floor((got / total) * 100)}%`);
+      }
+    }
+    if (total && got !== total) throw new Error("Download incomplete");
+    return new Blob(parts, { type: "video/mp4" });
+  }
+
+  // Downloads the videos of the list one at a time, in play order.
+  async function downloadMissing() {
+    if (downloadingId) return;
+    const item = playlist.find((p) => !ready.has(p.videoId));
+    if (!item) return;
+    downloadingId = item.videoId;
+    try {
+      let blob = await getCachedBlob(item.videoId);
+      if (!blob) {
+        blob = await download(item);
+        await saveBlob(item.videoId, blob);
+      }
+      if (itemOf(item.videoId)) {
+        ready.set(item.videoId, URL.createObjectURL(blob));
+        if (!currentId) { setInfo(""); playFrom(null); }
+      }
+      downloadingId = null;
+      downloadMissing(); // next one
+    } catch (e) {
+      console.warn("[FITSCREEN]", e);
+      downloadingId = null;
+      if (!currentId) setInfo("Download interrupted, retrying…", 4000); // next poll tries again
+    }
+  }
+
+  // ---------- playback ----------
+  async function playWithSound(muted) {
+    video.muted = !!muted;
+    soundBlocked = false;
+    try {
+      await video.play();
+    } catch (e) {
+      if (!muted) {
+        // Browser blocked autoplay with sound: play muted, and wait for one click.
+        video.muted = true;
+        soundBlocked = true;
+        try { await video.play(); } catch {}
+        setInfo("Click once on this screen to turn the sound on");
+      }
+    }
+  }
+
+  function startItem(item) {
+    currentId = item.videoId;
+    video.controls = false;
+    video.loop = playlist.length === 1; // one video: loop it; several: "ended" moves to the next
+    const url = ready.get(item.videoId);
+    if (video.src !== url) video.src = url;
+    else video.currentTime = 0;
+    showScreen("video");
+    playWithSound(item.muted);
+  }
+
+  /** Plays the next downloaded video after `afterId` (wraps around). */
+  function playFrom(afterId) {
+    if (!playlist.length) return;
+    const start = afterId ? playlist.findIndex((p) => p.videoId === afterId) : -1;
+    for (let i = 1; i <= playlist.length; i++) {
+      const item = playlist[(start + i + playlist.length) % playlist.length];
+      if (ready.has(item.videoId)) { startItem(item); return; }
+    }
+    // Nothing downloaded yet: show the logo while downloading.
+    currentId = null;
+    video.removeAttribute("src");
+    video.load();
+    showScreen("idle");
+  }
+
+  video.addEventListener("ended", () => playFrom(currentId));
+
+  function stopAll(screen) {
+    playlist = [];
+    store.set(KEY_PLAYLIST, null);
+    currentId = null;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    for (const url of ready.values()) URL.revokeObjectURL(url);
+    ready.clear();
+    soundBlocked = false;
+    setInfo("");
+    showScreen(screen);
+  }
+
+  /** Called with the list from the server (or from the local copy at start). */
+  function applyPlaylist(list) {
+    const before = currentId ? playlist.findIndex((p) => p.videoId === currentId) : -1;
+    const oldList = playlist;
+    playlist = list;
+    store.set(KEY_PLAYLIST, JSON.stringify(list));
+
+    // Forget videos that were removed from the list.
+    for (const [id, url] of ready) {
+      if (!itemOf(id)) { URL.revokeObjectURL(url); ready.delete(id); removeLocal(id); }
+    }
+
+    if (currentId && itemOf(currentId)) {
+      // Keep playing the current video; just follow changes.
+      video.loop = playlist.length === 1;
+      const item = itemOf(currentId);
+      if (!item.muted && video.muted && !soundBlocked) playWithSound(false);
+      if (item.muted && !video.muted) { video.muted = true; soundBlocked = false; setInfo(""); }
+      if (video.paused && !video.ended) video.play().catch(() => {});
+    } else if (currentId) {
+      // The video on screen was removed: go to the next one in the old order.
+      const prev = before > 0 ? oldList[before - 1] : null;
+      currentId = null;
+      playFrom(prev && itemOf(prev.videoId) ? prev.videoId : null);
+    } else if (!currentId) {
+      playFrom(null);
+    }
+    downloadMissing();
+  }
+
+  video.addEventListener("error", async () => {
+    // Broken local copy: delete it so it is downloaded again.
+    if (!currentId) return;
+    const id = currentId;
+    console.warn("[FITSCREEN] video error, re-downloading", id);
+    const url = ready.get(id);
+    if (url) URL.revokeObjectURL(url);
+    ready.delete(id);
+    await removeLocal(id);
+    playFrom(id);
+    downloadMissing();
+  });
+  // Safety net: if the video stops for any other reason, start it again.
+  video.addEventListener("pause", () => {
+    if (currentId && !video.ended) setTimeout(() => currentId && video.paused && !video.ended && video.play().catch(() => {}), 1000);
+  });
+
+  // ---------- screen design (split layout) ----------
+  const KEY_SCREEN = "fitscreen.screen";
+  const WX_ICONS = [[0, "☀️"], [1, "🌤️"], [2, "⛅"], [3, "☁️"], [48, "🌫️"], [57, "🌦️"], [67, "🌧️"], [77, "❄️"], [82, "🌧️"], [86, "🌨️"], [99, "⛈️"]];
+  const wxIcon = (code) => (WX_ICONS.find(([max]) => code <= max) || [0, "☁️"])[1];
+  let screenJson = "";
+  let logoUrl = null, logoObjectUrl = null;
+  let tickerText = "";
+
+  async function showLogo(url) {
+    if (url === logoUrl) return;
+    logoUrl = url;
+    const img = $("logo");
+    if (!url) { img.classList.remove("show"); img.removeAttribute("src"); return; }
+    let src = url;
+    try {
+      // Keep a local copy so the logo is shown even without internet.
+      if (hasCache) {
+        const cache = await caches.open(CACHE_NAME);
+        let res = await cache.match(new URL(url, location.origin).toString());
+        if (!res) {
+          const fresh = await fetch(url);
+          if (fresh.ok) { await cache.put(new URL(url, location.origin).toString(), fresh.clone()); res = fresh; }
+        }
+        if (res) { if (logoObjectUrl) URL.revokeObjectURL(logoObjectUrl); logoObjectUrl = URL.createObjectURL(await res.blob()); src = logoObjectUrl; }
+      }
+    } catch {}
+    if (logoUrl !== url) return;
+    img.src = src;
+    img.classList.add("show");
+  }
+
+  function applyScreen(sc) {
+    if (!sc) return;
+    const j = JSON.stringify(sc);
+    if (j === screenJson) return;
+    screenJson = j;
+    store.set(KEY_SCREEN, j);
+    const split = sc.layout === "split";
+    document.body.classList.toggle("split", split);
+    document.body.classList.toggle("has-ticker", split && sc.ticker.length > 0);
+    $("gym").textContent = sc.gymName || (sc.logoUrl ? "" : "Welcome");
+    $("gym").style.display = $("gym").textContent ? "" : "none";
+    showLogo(sc.logoUrl);
+
+    const w = sc.weather;
+    $("wx").classList.toggle("show", !!w);
+    if (w) {
+      $("wx-city").textContent = w.city;
+      $("wx-ico").textContent = wxIcon(w.current.code);
+      $("wx-tmp").innerHTML = `${w.current.temp}<sup>°${w.unit}</sup>`;
+      $("wx-days").innerHTML = w.days.slice(1, 4).map((d) => {
+        const day = new Date(d.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
+        return `<div class="wx-day"><span>${day}</span><span>${wxIcon(d.code)}</span><span class="hl">${d.max}° <span>/ ${d.min}°</span></span></div>`;
+      }).join("");
+    }
+
+    const text = split ? sc.ticker.join("\u0000") : "";
+    if (text !== tickerText) {
+      tickerText = text;
+      const inner = $("ticker-inner");
+      inner.innerHTML = "";
+      sc.ticker.forEach((line, i) => {
+        if (i) { const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "●"; inner.append(sep); }
+        inner.append(document.createTextNode(line));
+      });
+      if (sc.ticker.length === 1) inner.append(Object.assign(document.createElement("span"), { className: "sep", textContent: "●" }), document.createTextNode(sc.ticker[0]));
+      requestAnimationFrame(() => {
+        const pxPerSecond = Math.max(80, window.innerWidth * 0.075); // same speed for short and long text
+        inner.style.animationDuration = `${Math.max(8, inner.scrollWidth / pxPerSecond)}s`;
+      });
+    }
+  }
+
+  function tickClock() {
+    const now = new Date();
+    const parts = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" }).split(" ");
+    $("time").innerHTML = `${parts[0]}<small>${parts[1] || ""}</small>`;
+    $("date").textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+  try { applyScreen(JSON.parse(store.get(KEY_SCREEN) || "null")); } catch {}
+
+  // ---------- talking to the server ----------
+  let pollTimer = null;
+  let online = true;
+  async function poll() {
+    clearTimeout(pollTimer);
+    let next = POLL_MS;
+    try {
+      const res = await fetch("/api/player/poll", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deviceId, onScreen: currentId }),
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!online) { online = true; if (!currentId && !soundBlocked && !downloadingId) setInfo("Back online", 3000); }
+      if (!data.paired) {
+        if (currentId || playlist.length || !isShown("pair")) stopAll("pair");
+        $("code").textContent = data.code;
+      } else if ((applyScreen(data.screen), !data.playlist.length)) {
+        if (currentId || playlist.length || !isShown("idle")) stopAll("idle");
+      } else {
+        if (!currentId && (isShown("loading") || isShown("pair"))) showScreen("idle");
+        applyPlaylist(data.playlist);
+      }
+    } catch (e) {
+      // No internet or server down: keep playing what we have and try again.
+      // (No message over a playing ad, so viewers never see it.)
+      online = false;
+      if (!currentId && !soundBlocked && !downloadingId) setInfo("Offline — reconnecting…");
+      if (isShown("loading")) showScreen("idle");
+      next = RETRY_MS;
+    }
+    pollTimer = setTimeout(poll, next);
+  }
+  window.addEventListener("online", () => poll());
+
+  // ---------- start ----------
+  async function boot() {
+    // Start the last list right away from the local copies (works even with no internet).
+    try {
+      const saved = JSON.parse(store.get(KEY_PLAYLIST) || "null");
+      if (Array.isArray(saved) && saved.length) {
+        playlist = saved;
+        for (const item of saved) {
+          const blob = await getCachedBlob(item.videoId);
+          if (blob) ready.set(item.videoId, URL.createObjectURL(blob));
+        }
+        playFrom(null);
+      }
+    } catch {}
+    poll();
+  }
+
+  // Click anywhere: full screen + allow sound.
+  document.addEventListener("click", () => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+    const item = itemOf(currentId);
+    if (soundBlocked && item && !item.muted) { video.muted = false; soundBlocked = false; setInfo(""); video.play().catch(() => {}); }
+  });
+
+  // Hide the mouse pointer when it is not moving.
+  let cursorTimer = null;
+  function wakeCursor() {
+    document.body.classList.remove("hide-cursor");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 2000);
+  }
+  document.addEventListener("mousemove", wakeCursor);
+  wakeCursor();
+
+  // Keep the computer screen awake while the player is open.
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); } } catch {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+  keepAwake();
+
+  // For automated tests
+  window.__fitscreen = { get currentId() { return currentId; }, get readyIds() { return [...ready.keys()]; }, deviceId };
+
+  boot();
+})();
+</script>
+</body>
+</html>
