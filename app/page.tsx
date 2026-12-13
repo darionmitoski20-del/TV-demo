@@ -44,6 +44,140 @@ const jsonInit = (method: string, body?: unknown): RequestInit => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
+type ScreenSettings = { layout: "full" | "split"; gymName: string; city: string; tempUnit: "F" | "C"; ticker: string; logoFile: string | null };
+
+function ScreenCard({ showToast }: { showToast: (t: string, err?: boolean) => void }) {
+  const [s, setS] = useState<ScreenSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const logoInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    api<{ screen: ScreenSettings }>("/api/screen").then((r) => setS(r.screen)).catch(() => {});
+  }, []);
+  if (!s) return null;
+
+  async function save(patch: Partial<ScreenSettings> = {}) {
+    if (!s) return;
+    setSaving(true);
+    try {
+      const next = { ...s, ...patch };
+      const r = await api<{ screen: ScreenSettings }>(
+        "/api/screen",
+        jsonInit("PUT", { layout: next.layout, gymName: next.gymName, city: next.city, tempUnit: next.tempUnit, ticker: next.ticker })
+      );
+      setS(r.screen);
+      showToast("Saved — the TV updates in a few seconds");
+    } catch (e) {
+      showToast((e as Error).message, true);
+    }
+    setSaving(false);
+  }
+
+  async function uploadLogo(file: File) {
+    try {
+      const r = await api<{ screen: ScreenSettings }>("/api/screen/logo", { method: "POST", headers: { "content-type": file.type }, body: file });
+      setS(r.screen);
+      showToast("Logo uploaded");
+    } catch (e) {
+      showToast((e as Error).message, true);
+    }
+    if (logoInput.current) logoInput.current.value = "";
+  }
+
+  const split = s.layout === "split";
+  return (
+    <section className="card" aria-labelledby="screen-title" data-testid="screen-card">
+      <h2 id="screen-title">TV screen design</h2>
+      <div className="layout-pick">
+        <button type="button" className={`layout-opt ${!split ? "active" : ""}`} onClick={() => save({ layout: "full" })} disabled={saving}>
+          <span className="mini mini-full"><i /></span>
+          Full-screen video
+        </button>
+        <button type="button" className={`layout-opt ${split ? "active" : ""}`} onClick={() => save({ layout: "split" })} disabled={saving}>
+          <span className="mini mini-split"><b /><i /><u /></span>
+          Logo + video
+        </button>
+      </div>
+
+      {split && (
+        <form
+          className="screen-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <div>
+            <label>Gym logo (left side)</label>
+            <div className="row">
+              {s.logoFile ? <img className="logo-preview" src={`/api/logo/${s.logoFile}`} alt="Logo" /> : <span className="sub">No logo yet</span>}
+              <button type="button" className="btn" onClick={() => logoInput.current?.click()}>
+                {s.logoFile ? "Change logo" : "Upload logo"}
+              </button>
+              {s.logoFile && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-danger"
+                  onClick={async () => {
+                    try {
+                      setS((await api<{ screen: ScreenSettings }>("/api/screen/logo", jsonInit("DELETE"))).screen);
+                    } catch (e) {
+                      showToast((e as Error).message, true);
+                    }
+                  }}
+                >
+                  Remove
+                </button>
+              )}
+              <input
+                ref={logoInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                data-testid="logo-input"
+                onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])}
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="gymName">Gym name (shown under the logo)</label>
+            <input id="gymName" className="input" value={s.gymName} maxLength={80} onChange={(e) => setS({ ...s, gymName: e.target.value })} />
+          </div>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <div style={{ flex: "1 1 220px" }}>
+              <label htmlFor="city">City for weather (empty = no weather)</label>
+              <input id="city" className="input" placeholder="Wallington, New Jersey" value={s.city} onChange={(e) => setS({ ...s, city: e.target.value })} />
+            </div>
+            <div className="seg">
+              {(["F", "C"] as const).map((u) => (
+                <button type="button" key={u} className={s.tempUnit === u ? "active" : ""} onClick={() => setS({ ...s, tempUnit: u })}>
+                  °{u}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ticker">Scrolling text at the bottom (one message per line, empty = none)</label>
+            <textarea
+              id="ticker"
+              className="input"
+              rows={3}
+              placeholder={"New members: first month 50% off!\nOpen 24/7"}
+              value={s.ticker}
+              onChange={(e) => setS({ ...s, ticker: e.target.value })}
+            />
+          </div>
+          <div className="row">
+            <button className="btn btn-primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const [state, setState] = useState<State | null>(null);
   const [connError, setConnError] = useState(false);
@@ -282,6 +416,8 @@ export default function Dashboard() {
             )}
           </section>
         </div>
+
+        <ScreenCard showToast={showToast} />
 
         {/* ---------- Upload ---------- */}
         <section className="card" aria-labelledby="up-title">

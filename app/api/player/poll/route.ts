@@ -1,4 +1,5 @@
 import { errorJson, json, readJson } from "../../../../lib/http";
+import { screenForPlayer } from "../../../../lib/screen";
 import { isValidDeviceId, playerCheckIn, playlist } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export async function POST(req: Request) {
 
   return json({
     paired: true,
+    screen: await screenForPlayer(),
     playlist: playlist().map((v) => ({
       videoId: v.id,
       name: v.name,

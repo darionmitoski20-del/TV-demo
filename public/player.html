@@ -24,6 +24,48 @@
   #info { position: fixed; right: 1.2vw; bottom: 1.2vw; font-size: 1.2vw; color: #8b95a7; background: rgba(0,0,0,.6);
     padding: .5vw .9vw; border-radius: .6vw; display: none; z-index: 5; }
   #info.show { display: block; }
+
+  /* ---------- Split layout: gym logo + clock + weather left, ad right, scrolling text at the bottom ---------- */
+  :root { --side: 0px; --tick: 0px; }
+  body.split { --side: 27vw; }
+  body.split.has-ticker { --tick: 8vh; }
+  body.split video, body.split #idle { left: var(--side); bottom: var(--tick); width: calc(100vw - var(--side)); height: calc(100vh - var(--tick)); box-sizing: border-box; }
+  body.split #idle .logo { font-size: 6vw; }
+  #side, #ticker { display: none; }
+  body.split #side { display: flex; }
+  body.split.has-ticker #ticker { display: block; }
+  #side { position: fixed; left: 0; top: 0; bottom: 0; width: var(--side); flex-direction: column; align-items: stretch;
+    padding: 3.2vh 1.8vw; gap: 2.6vh; box-sizing: border-box; z-index: 2;
+    background: linear-gradient(180deg, #0b1e4a 0%, #071131 55%, #03060f 100%); border-right: .35vw solid #1e6bff; }
+  #brand { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh; min-height: 24vh;
+    background: rgba(255,255,255,.06); border-radius: 1vw; padding: 2vh 1vw; }
+  #logo { max-width: 100%; max-height: 18vh; object-fit: contain; display: none; }
+  #logo.show { display: block; }
+  #gym { font-weight: 900; font-size: 2.1vw; text-align: center; text-transform: uppercase; letter-spacing: .05em; line-height: 1.1; }
+  #clock { text-align: center; }
+  #time { font-size: 5vw; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  #time small { font-size: 1.6vw; font-weight: 800; margin-left: .4vw; color: #9cc0ff; }
+  #date { font-size: 1.7vw; font-weight: 700; color: #9cc0ff; margin-top: .8vh; }
+  #wx { flex: 1; display: none; flex-direction: column; gap: 1.2vh; background: rgba(255,255,255,.06); border-radius: 1vw; padding: 2vh 1.2vw; min-height: 0; }
+  #wx.show { display: flex; }
+  .wx-head { font-size: 1.05vw; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #9cc0ff; }
+  .wx-now { display: flex; align-items: center; gap: 1vw; }
+  .wx-now .ico { font-size: 4.4vw; line-height: 1; }
+  .wx-now .tmp { font-size: 4.6vw; font-weight: 900; line-height: 1; }
+  .wx-now .tmp sup { font-size: 1.8vw; vertical-align: top; }
+  .wx-days { display: grid; gap: .6vh; margin-top: 1.5vh; }
+  .wx-day { display: grid; grid-template-columns: 4.2vw 2.6vw 1fr; align-items: center; font-size: 1.45vw; font-weight: 700;
+    background: rgba(0,0,0,.25); border-radius: .6vw; padding: .7vh .8vw; }
+  .wx-day .hl { text-align: right; font-variant-numeric: tabular-nums; }
+  .wx-day .hl span { color: #8b95a7; font-weight: 600; }
+  #ticker { position: fixed; left: var(--side); right: 0; bottom: 0; height: var(--tick); overflow: hidden; z-index: 2;
+    background: #fff; color: #061433; white-space: nowrap; }
+  #ticker::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .8vw; background: #1e6bff; z-index: 1; }
+  #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: var(--tick);
+    animation: ticker linear infinite; will-change: transform; }
+  #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
+  @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+  #pair { z-index: 10; background: #000; }
 </style>
 </head>
 <body>
@@ -37,6 +79,17 @@
   </div>
 
   <div id="idle" class="screen"><div class="logo">FIT<span>SCREEN</span></div></div>
+
+  <aside id="side">
+    <div id="brand"><img id="logo" alt="" /><div id="gym"></div></div>
+    <div id="clock"><div id="time"></div><div id="date"></div></div>
+    <div id="wx">
+      <div class="wx-head" id="wx-city"></div>
+      <div class="wx-now"><span class="ico" id="wx-ico"></span><span class="tmp" id="wx-tmp"></span></div>
+      <div class="wx-days" id="wx-days"></div>
+    </div>
+  </aside>
+  <div id="ticker"><div id="ticker-inner"></div></div>
 
   <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
   <div id="info"></div>
@@ -271,6 +324,89 @@
     if (currentId && !video.ended) setTimeout(() => currentId && video.paused && !video.ended && video.play().catch(() => {}), 1000);
   });
 
+  // ---------- screen design (split layout) ----------
+  const KEY_SCREEN = "fitscreen.screen";
+  const WX_ICONS = [[0, "☀️"], [1, "🌤️"], [2, "⛅"], [3, "☁️"], [48, "🌫️"], [57, "🌦️"], [67, "🌧️"], [77, "❄️"], [82, "🌧️"], [86, "🌨️"], [99, "⛈️"]];
+  const wxIcon = (code) => (WX_ICONS.find(([max]) => code <= max) || [0, "☁️"])[1];
+  let screenJson = "";
+  let logoUrl = null, logoObjectUrl = null;
+  let tickerText = "";
+
+  async function showLogo(url) {
+    if (url === logoUrl) return;
+    logoUrl = url;
+    const img = $("logo");
+    if (!url) { img.classList.remove("show"); img.removeAttribute("src"); return; }
+    let src = url;
+    try {
+      // Keep a local copy so the logo is shown even without internet.
+      if (hasCache) {
+        const cache = await caches.open(CACHE_NAME);
+        let res = await cache.match(new URL(url, location.origin).toString());
+        if (!res) {
+          const fresh = await fetch(url);
+          if (fresh.ok) { await cache.put(new URL(url, location.origin).toString(), fresh.clone()); res = fresh; }
+        }
+        if (res) { if (logoObjectUrl) URL.revokeObjectURL(logoObjectUrl); logoObjectUrl = URL.createObjectURL(await res.blob()); src = logoObjectUrl; }
+      }
+    } catch {}
+    if (logoUrl !== url) return;
+    img.src = src;
+    img.classList.add("show");
+  }
+
+  function applyScreen(sc) {
+    if (!sc) return;
+    const j = JSON.stringify(sc);
+    if (j === screenJson) return;
+    screenJson = j;
+    store.set(KEY_SCREEN, j);
+    const split = sc.layout === "split";
+    document.body.classList.toggle("split", split);
+    document.body.classList.toggle("has-ticker", split && sc.ticker.length > 0);
+    $("gym").textContent = sc.gymName || (sc.logoUrl ? "" : "Welcome");
+    $("gym").style.display = $("gym").textContent ? "" : "none";
+    showLogo(sc.logoUrl);
+
+    const w = sc.weather;
+    $("wx").classList.toggle("show", !!w);
+    if (w) {
+      $("wx-city").textContent = w.city;
+      $("wx-ico").textContent = wxIcon(w.current.code);
+      $("wx-tmp").innerHTML = `${w.current.temp}<sup>°${w.unit}</sup>`;
+      $("wx-days").innerHTML = w.days.slice(1, 4).map((d) => {
+        const day = new Date(d.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
+        return `<div class="wx-day"><span>${day}</span><span>${wxIcon(d.code)}</span><span class="hl">${d.max}° <span>/ ${d.min}°</span></span></div>`;
+      }).join("");
+    }
+
+    const text = split ? sc.ticker.join("\u0000") : "";
+    if (text !== tickerText) {
+      tickerText = text;
+      const inner = $("ticker-inner");
+      inner.innerHTML = "";
+      sc.ticker.forEach((line, i) => {
+        if (i) { const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "●"; inner.append(sep); }
+        inner.append(document.createTextNode(line));
+      });
+      if (sc.ticker.length === 1) inner.append(Object.assign(document.createElement("span"), { className: "sep", textContent: "●" }), document.createTextNode(sc.ticker[0]));
+      requestAnimationFrame(() => {
+        const pxPerSecond = Math.max(80, window.innerWidth * 0.075); // same speed for short and long text
+        inner.style.animationDuration = `${Math.max(8, inner.scrollWidth / pxPerSecond)}s`;
+      });
+    }
+  }
+
+  function tickClock() {
+    const now = new Date();
+    const parts = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" }).split(" ");
+    $("time").innerHTML = `${parts[0]}<small>${parts[1] || ""}</small>`;
+    $("date").textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+  try { applyScreen(JSON.parse(store.get(KEY_SCREEN) || "null")); } catch {}
+
   // ---------- talking to the server ----------
   let pollTimer = null;
   let online = true;
@@ -290,7 +426,7 @@
       if (!data.paired) {
         if (currentId || playlist.length || !isShown("pair")) stopAll("pair");
         $("code").textContent = data.code;
-      } else if (!data.playlist.length) {
+      } else if ((applyScreen(data.screen), !data.playlist.length)) {
         if (currentId || playlist.length || !isShown("idle")) stopAll("idle");
       } else {
         if (!currentId && (isShown("loading") || isShown("pair"))) showScreen("idle");

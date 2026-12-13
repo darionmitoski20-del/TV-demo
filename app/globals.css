@@ -118,3 +118,20 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .login-card { width: 100%; max-width: 380px; }
 .login-card .logo { font-size: 34px; text-align: center; margin-bottom: 4px; }
 .login-card form { display: grid; gap: 14px; margin-top: 22px; }
+
+/* ---------- TV screen design ---------- */
+.layout-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.layout-opt { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; border-radius: 12px;
+  border: 2px solid var(--line); background: #090b10; color: var(--text); font-weight: 700; cursor: pointer; }
+.layout-opt.active { border-color: var(--blue); background: rgba(30, 107, 255, .08); }
+.mini { position: relative; width: 120px; height: 68px; border-radius: 6px; background: #000; border: 1px solid #2c3545; overflow: hidden; display: block; }
+.mini i { position: absolute; inset: 6px; background: var(--blue); border-radius: 3px; opacity: .85; }
+.mini-split b { position: absolute; left: 0; top: 0; bottom: 0; width: 32px; background: #0b1e4a; border-right: 2px solid var(--blue); }
+.mini-split i { left: 38px; top: 6px; right: 6px; bottom: 16px; }
+.mini-split u { position: absolute; left: 34px; right: 0; bottom: 0; height: 10px; background: #fff; }
+.screen-form { display: grid; gap: 14px; margin-top: 16px; }
+textarea.input { resize: vertical; min-height: 70px; }
+.logo-preview { height: 48px; max-width: 160px; object-fit: contain; background: #1a1f2b; border-radius: 8px; padding: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { background: transparent; border: 0; padding: 10px 14px; cursor: pointer; font-weight: 700; color: var(--muted); }
+.seg button.active { background: var(--blue); color: #fff; }
