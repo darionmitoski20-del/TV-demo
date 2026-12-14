@@ -69,8 +69,9 @@
     background: #fff; color: #061433; white-space: nowrap; }
   #ticker::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .8vw; background: #1e6bff; z-index: 1; }
   #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: 8vh;
-    animation: ticker linear infinite; will-change: transform; }
+    -webkit-animation: ticker linear infinite; animation: ticker linear infinite; will-change: transform; }
   #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
+  @-webkit-keyframes ticker { from { -webkit-transform: translateX(0); } to { -webkit-transform: translateX(-100%); } }
   @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
   #pair { z-index: 10; background: #000; }
 </style>
@@ -87,6 +88,7 @@
     box.appendChild(document.createTextNode("Browser: " + navigator.userAgent));
     (document.body || document.documentElement).appendChild(box);
   }
+  window.__fitscreenReport = show;
   window.onerror = function (message, source, line) { show(message + " (line " + line + ")"); };
   window.addEventListener("load", function () {
     setTimeout(function () {
@@ -371,6 +373,7 @@ var __async = function (__this, __arguments, generator) {
         store.set(KEY_DEVICE, deviceId);
     }
     var hasCache = typeof caches !== "undefined";
+    var directVideo = !hasCache; // no Cache API = old TV browser: play videos straight from the server
     var cacheKey = function (id) { return new URL("/__fitscreen_cache__/".concat(id), location.origin).toString(); };
     var memoryBlobs = /* @__PURE__ */ new Map();
     function showScreen(name) {
@@ -531,6 +534,16 @@ var __async = function (__this, __arguments, generator) {
                         item = playlist.find(function (p) { return !ready.has(p.videoId); });
                         if (!item)
                             return [2 /*return*/];
+                        if (directVideo) {
+                            // Old TV browsers (no Cache API, e.g. LG webOS): play straight from the server address.
+                            ready.set(item.videoId, new URL(item.url, location.href).href);
+                            if (!currentId) {
+                                setInfo("");
+                                playFrom(null);
+                            }
+                            downloadMissing();
+                            return [2 /*return*/];
+                        }
                         downloadingId = item.videoId;
                         _a.label = 1;
                     case 1:
@@ -711,13 +724,40 @@ var __async = function (__this, __arguments, generator) {
         downloadMissing();
     }
     video.addEventListener("error", function () { return __async(null, null, function () {
-        var id, url;
-        return __generator(this, function (_a) {
-            switch (_a.label) {
+        var id, failed, ready_2, ready_2_1, _a, vid, u, url;
+        var e_9, _b;
+        return __generator(this, function (_c) {
+            switch (_c.label) {
                 case 0:
                     if (!currentId)
                         return [2 /*return*/];
                     id = currentId;
+                    failed = ready.get(id) || "";
+                    if (failed.indexOf("blob:") === 0 && !directVideo) {
+                        // This browser cannot play local copies: switch to playing from the server address.
+                        console.warn("[FITSCREEN] cannot play local copy, playing from the server instead");
+                        directVideo = true;
+                        try {
+                            for (ready_2 = __values(ready), ready_2_1 = ready_2.next(); !ready_2_1.done; ready_2_1 = ready_2.next()) {
+                                _a = __read(ready_2_1.value, 2), vid = _a[0], u = _a[1];
+                                URL.revokeObjectURL(u);
+                            }
+                        }
+                        catch (e_9_1) { e_9 = { error: e_9_1 }; }
+                        finally {
+                            try {
+                                if (ready_2_1 && !ready_2_1.done && (_b = ready_2.return)) _b.call(ready_2);
+                            }
+                            finally { if (e_9) throw e_9.error; }
+                        }
+                        ready.clear();
+                        playFrom(null);
+                        downloadMissing();
+                        return [2 /*return*/];
+                    }
+                    if (directVideo && window.__fitscreenReport) {
+                        window.__fitscreenReport("video cannot play (error code " + (video.error ? video.error.code : "?") + ")");
+                    }
                     console.warn("[FITSCREEN] video error, re-downloading", id);
                     url = ready.get(id);
                     if (url)
@@ -725,7 +765,7 @@ var __async = function (__this, __arguments, generator) {
                     ready.delete(id);
                     return [4 /*yield*/, removeLocal(id)];
                 case 1:
-                    _a.sent();
+                    _c.sent();
                     playFrom(id);
                     downloadMissing();
                     return [2 /*return*/];
@@ -765,7 +805,7 @@ var __async = function (__this, __arguments, generator) {
     var tickerText = "";
     function showLogo(url) {
         return __async(this, null, function () {
-            var img, src, cache, res, fresh, _a, _b, e_9;
+            var img, src, cache, res, fresh, _a, _b, e_10;
             return __generator(this, function (_c) {
                 switch (_c.label) {
                     case 0:
@@ -811,7 +851,7 @@ var __async = function (__this, __arguments, generator) {
                         _c.label = 8;
                     case 8: return [3 /*break*/, 10];
                     case 9:
-                        e_9 = _c.sent();
+                        e_10 = _c.sent();
                         return [3 /*break*/, 10];
                     case 10:
                         if (logoUrl !== url)
@@ -868,7 +908,7 @@ var __async = function (__this, __arguments, generator) {
             }
             requestAnimationFrame(function () {
                 var pxPerSecond = Math.max(80, window.innerWidth * 0.075);
-                inner_1.style.animationDuration = "".concat(Math.max(8, inner_1.scrollWidth / pxPerSecond), "s");
+                inner_1.style.animationDuration = inner_1.style.webkitAnimationDuration = "".concat(Math.max(8, inner_1.scrollWidth / pxPerSecond), "s");
             });
         }
     }
@@ -889,7 +929,7 @@ var __async = function (__this, __arguments, generator) {
     var online = true;
     function poll() {
         return __async(this, null, function () {
-            var next, res, data, e_10;
+            var next, res, data, e_11;
             return __generator(this, function (_a) {
                 switch (_a.label) {
                     case 0:
@@ -932,7 +972,7 @@ var __async = function (__this, __arguments, generator) {
                         }
                         return [3 /*break*/, 5];
                     case 4:
-                        e_10 = _a.sent();
+                        e_11 = _a.sent();
                         online = false;
                         if (!currentId && !soundBlocked && !downloadingId)
                             setInfo("Offline \u2014 reconnecting\u2026");
@@ -950,8 +990,8 @@ var __async = function (__this, __arguments, generator) {
     window.addEventListener("online", function () { return poll(); });
     function boot() {
         return __async(this, null, function () {
-            var saved, saved_1, saved_1_1, item, blob, e_11_1, e_12;
-            var e_11, _a;
+            var saved, saved_1, saved_1_1, item, blob, e_12_1, e_13;
+            var e_12, _a;
             return __generator(this, function (_b) {
                 switch (_b.label) {
                     case 0:
@@ -967,6 +1007,10 @@ var __async = function (__this, __arguments, generator) {
                     case 2:
                         if (!!saved_1_1.done) return [3 /*break*/, 5];
                         item = saved_1_1.value;
+                        if (directVideo) {
+                            ready.set(item.videoId, new URL(item.url, location.href).href);
+                            return [3 /*break*/, 4];
+                        }
                         return [4 /*yield*/, getCachedBlob(item.videoId)];
                     case 3:
                         blob = _b.sent();
@@ -978,21 +1022,21 @@ var __async = function (__this, __arguments, generator) {
                         return [3 /*break*/, 2];
                     case 5: return [3 /*break*/, 8];
                     case 6:
-                        e_11_1 = _b.sent();
-                        e_11 = { error: e_11_1 };
+                        e_12_1 = _b.sent();
+                        e_12 = { error: e_12_1 };
                         return [3 /*break*/, 8];
                     case 7:
                         try {
                             if (saved_1_1 && !saved_1_1.done && (_a = saved_1.return)) _a.call(saved_1);
                         }
-                        finally { if (e_11) throw e_11.error; }
+                        finally { if (e_12) throw e_12.error; }
                         return [7 /*endfinally*/];
                     case 8:
                         playFrom(null);
                         _b.label = 9;
                     case 9: return [3 /*break*/, 11];
                     case 10:
-                        e_12 = _b.sent();
+                        e_13 = _b.sent();
                         return [3 /*break*/, 11];
                     case 11:
                         poll();
@@ -1029,7 +1073,7 @@ var __async = function (__this, __arguments, generator) {
     var wakeLock = null;
     function keepAwake() {
         return __async(this, null, function () {
-            var e_13;
+            var e_14;
             return __generator(this, function (_a) {
                 switch (_a.label) {
                     case 0:
@@ -1042,7 +1086,7 @@ var __async = function (__this, __arguments, generator) {
                         _a.label = 2;
                     case 2: return [3 /*break*/, 4];
                     case 3:
-                        e_13 = _a.sent();
+                        e_14 = _a.sent();
                         return [3 /*break*/, 4];
                     case 4: return [2 /*return*/];
                 }

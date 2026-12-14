@@ -54,6 +54,7 @@ var __async = (__this, __arguments, generator) => {
     store.set(KEY_DEVICE, deviceId);
   }
   const hasCache = typeof caches !== "undefined";
+  let directVideo = !hasCache; // no Cache API = old TV browser: play videos straight from the server
   const cacheKey = (id) => new URL("/__fitscreen_cache__/".concat(id), location.origin).toString();
   const memoryBlobs = /* @__PURE__ */ new Map();
   function showScreen(name) {
@@ -137,6 +138,13 @@ var __async = (__this, __arguments, generator) => {
       if (downloadingId) return;
       const item = playlist.find((p) => !ready.has(p.videoId));
       if (!item) return;
+      if (directVideo) {
+        // Old TV browsers (no Cache API, e.g. LG webOS): play straight from the server address.
+        ready.set(item.videoId, new URL(item.url, location.href).href);
+        if (!currentId) { setInfo(""); playFrom(null); }
+        downloadMissing();
+        return;
+      }
       downloadingId = item.videoId;
       try {
         let blob = yield getCachedBlob(item.videoId);
@@ -253,6 +261,20 @@ var __async = (__this, __arguments, generator) => {
   video.addEventListener("error", () => __async(null, null, function* () {
     if (!currentId) return;
     const id = currentId;
+    const failed = ready.get(id) || "";
+    if (failed.indexOf("blob:") === 0 && !directVideo) {
+      // This browser cannot play local copies: switch to playing from the server address.
+      console.warn("[FITSCREEN] cannot play local copy, playing from the server instead");
+      directVideo = true;
+      for (const [vid, u] of ready) URL.revokeObjectURL(u);
+      ready.clear();
+      playFrom(null);
+      downloadMissing();
+      return;
+    }
+    if (directVideo && window.__fitscreenReport) {
+      window.__fitscreenReport("video cannot play (error code " + (video.error ? video.error.code : "?") + ")");
+    }
     console.warn("[FITSCREEN] video error, re-downloading", id);
     const url = ready.get(id);
     if (url) URL.revokeObjectURL(url);
@@ -360,7 +382,7 @@ var __async = (__this, __arguments, generator) => {
       if (sc.ticker.length === 1) { inner.appendChild(Object.assign(document.createElement("span"), { className: "sep", textContent: "\u25CF" })); inner.appendChild(document.createTextNode(sc.ticker[0])); }
       requestAnimationFrame(() => {
         const pxPerSecond = Math.max(80, window.innerWidth * 0.075);
-        inner.style.animationDuration = "".concat(Math.max(8, inner.scrollWidth / pxPerSecond), "s");
+        inner.style.animationDuration = inner.style.webkitAnimationDuration = "".concat(Math.max(8, inner.scrollWidth / pxPerSecond), "s");
       });
     }
   }
@@ -421,6 +443,7 @@ var __async = (__this, __arguments, generator) => {
         if (Array.isArray(saved) && saved.length) {
           playlist = saved;
           for (const item of saved) {
+            if (directVideo) { ready.set(item.videoId, new URL(item.url, location.href).href); continue; }
             const blob = yield getCachedBlob(item.videoId);
             if (blob) ready.set(item.videoId, URL.createObjectURL(blob));
           }
