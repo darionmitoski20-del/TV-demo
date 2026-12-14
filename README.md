@@ -150,6 +150,15 @@ npm run start      production сервер
 
 `update.bat` прави `git pull`, ја брише `.next` и прави `npm install`. После тоа `start-server.bat` сам ја гради новата верзија.
 
+## Стари ТВ прелистувачи (за програмери)
+
+ТВ плеерот мора да работи и на стари ТВ прелистувачи, на пример LG webOS со Chrome 38. Затоа кодот на плеерот се пишува во `player-src/player.js`, а во `public/player.html` и `docs/index.html` оди преведен на стар JavaScript (ES5), заедно со `player-src/polyfills.js`. По секоја промена во `player-src/` изврши:
+```
+npx -y -p typescript tsc -v   (еднаш, за да се симне TypeScript)
+python player-src/build.py
+```
+Не користи CSS променливи (`var(--…)`), `inset` и `gap` во плеерот, бидејќи ги нема во стари прелистувачи.
+
 ## Следен чекор: Android TV плеер
 
 Ако купиш **Amazon Fire TV Stick** или **Google TV Streamer**, може да се направи Kotlin Android TV апликација што го користи истиот `/api/player/poll` API. Тогаш компјутерот нема да треба да праќа Cast, а ТВ-то ќе се вклучува само по рестарт.

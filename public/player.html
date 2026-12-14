@@ -26,16 +26,15 @@
   #info.show { display: block; }
 
   /* ---------- Split layout: gym logo + clock + weather left, ad right, scrolling text at the bottom ---------- */
-  :root { --side: 0px; --tick: 0px; }
-  body.split { --side: 27vw; }
-  body.split.has-ticker { --tick: 8vh; }
-  body.split video, body.split #idle { left: var(--side); bottom: var(--tick); width: calc(100vw - var(--side)); height: calc(100vh - var(--tick)); box-sizing: border-box; }
+  /* (no CSS variables: old TV browsers do not support them) */
+  body.split video, body.split #idle { left: 27vw; bottom: 0; width: 73vw; height: 100vh; box-sizing: border-box; }
+  body.split.has-ticker video, body.split.has-ticker #idle { bottom: 8vh; height: 92vh; }
   body.split #idle .logo { font-size: 6vw; }
   #side, #ticker { display: none; }
   body.split #side { display: flex; }
   body.split.has-ticker #ticker { display: block; }
   #side > * + * { margin-top: 2.6vh; }
-  #side { position: fixed; left: 0; top: 0; bottom: 0; width: var(--side); flex-direction: column; align-items: stretch;
+  #side { position: fixed; left: 0; top: 0; bottom: 0; width: 27vw; flex-direction: column; align-items: stretch;
     padding: 3.2vh 1.8vw; box-sizing: border-box; z-index: 2;
     background: linear-gradient(180deg, #0b1e4a 0%, #071131 55%, #03060f 100%); border-right: .35vw solid #1e6bff; }
   #brand { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 24vh;
@@ -54,19 +53,22 @@
   .wx-head { font-size: 1.05vw; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #9cc0ff; }
   .wx-now { display: flex; align-items: center; }
   .wx-now .ico { margin-right: 1vw; }
-  .wx-now .ico { font-size: 4.4vw; line-height: 1; }
+  .wx-now .ico { font-size: 4.4vw; line-height: 1; display: inline-block; width: 1em; height: 1em; }
+  .wx-now .ico svg, .wx-day svg { display: block; }
   .wx-now .tmp { font-size: 4.6vw; font-weight: 900; line-height: 1; }
   .wx-now .tmp sup { font-size: 1.8vw; vertical-align: top; }
   .wx-days { margin-top: 1.5vh; }
   .wx-day + .wx-day { margin-top: .6vh; }
-  .wx-day { display: grid; grid-template-columns: 4.2vw 2.6vw 1fr; align-items: center; font-size: 1.45vw; font-weight: 700;
+  .wx-day { display: flex; align-items: center; font-size: 1.45vw; font-weight: 700;
     background: rgba(0,0,0,.25); border-radius: .6vw; padding: .7vh .8vw; }
-  .wx-day .hl { text-align: right; font-variant-numeric: tabular-nums; }
+  .wx-day > span:first-child { width: 4.2vw; }
+  .wx-day > span:nth-child(2) { width: 2.6vw; font-size: 1.6vw; }
+  .wx-day .hl { flex: 1; text-align: right; font-variant-numeric: tabular-nums; }
   .wx-day .hl span { color: #8b95a7; font-weight: 600; }
-  #ticker { position: fixed; left: var(--side); right: 0; bottom: 0; height: var(--tick); overflow: hidden; z-index: 2;
+  #ticker { position: fixed; left: 27vw; right: 0; bottom: 0; height: 8vh; overflow: hidden; z-index: 2;
     background: #fff; color: #061433; white-space: nowrap; }
   #ticker::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .8vw; background: #1e6bff; z-index: 1; }
-  #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: var(--tick);
+  #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: 8vh;
     animation: ticker linear infinite; will-change: transform; }
   #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
   @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
@@ -93,6 +95,128 @@
   });
 })();
 </script>
+<!-- BUILD:polyfills -->
+<script>
+/* FITSCREEN: small replacements for browser features that old TV browsers (e.g. LG webOS, Chrome 38) do not have.
+   Plain old JavaScript (ES5) on purpose. Each one is only added when the browser lacks it. */
+(function () {
+  "use strict";
+  if (!Object.assign) {
+    Object.assign = function (target) {
+      for (var i = 1; i < arguments.length; i++) {
+        var src = arguments[i];
+        if (src) for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) target[k] = src[k];
+      }
+      return target;
+    };
+  }
+  if (!Array.prototype.find) {
+    Array.prototype.find = function (fn, self) {
+      for (var i = 0; i < this.length; i++) if (fn.call(self, this[i], i, this)) return this[i];
+      return undefined;
+    };
+  }
+  if (!Array.prototype.findIndex) {
+    Array.prototype.findIndex = function (fn, self) {
+      for (var i = 0; i < this.length; i++) if (fn.call(self, this[i], i, this)) return i;
+      return -1;
+    };
+  }
+  if (!Array.from) {
+    Array.from = function (list, map) {
+      var out = [];
+      if (list && typeof list.forEach === "function" && typeof list.length !== "number") {
+        list.forEach(function (v) { out.push(v); });
+      } else {
+        for (var i = 0; i < list.length; i++) out.push(list[i]);
+      }
+      return map ? out.map(map) : out;
+    };
+  }
+  if (window.NodeList && !NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
+  if (window.Element && !Element.prototype.closest) {
+    Element.prototype.closest = function (sel) {
+      var el = this;
+      var matches = el.matches || el.webkitMatchesSelector;
+      while (el && el.nodeType === 1) {
+        if ((el.matches || el.webkitMatchesSelector).call(el, sel)) return el;
+        el = el.parentNode;
+      }
+      return null;
+    };
+  }
+  // Old browsers: video.play() returns nothing instead of a Promise.
+  if (window.HTMLMediaElement) {
+    var play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      var r = play.apply(this, arguments);
+      return r && typeof r.then === "function" ? r : Promise.resolve();
+    };
+  }
+  // Fullscreen with the old "webkit" names.
+  var root = document.documentElement;
+  if (!root.requestFullscreen && root.webkitRequestFullscreen) {
+    Element.prototype.requestFullscreen = function () { this.webkitRequestFullscreen(); return Promise.resolve(); };
+    try {
+      Object.defineProperty(document, "fullscreenElement", { get: function () { return document.webkitFullscreenElement || null; } });
+    } catch (e) {}
+  }
+  // A small fetch() + Response made with XMLHttpRequest (enough for the player).
+  function FakeResponse(body, init) {
+    init = init || {};
+    var h = init.headers || {};
+    this._body = body;
+    this.status = init.status === undefined ? 200 : init.status;
+    this.ok = this.status >= 200 && this.status < 300;
+    this.body = null;
+    this.headers = {
+      get: function (name) {
+        if (typeof h === "function") return h(name);
+        for (var k in h) if (k.toLowerCase() === String(name).toLowerCase()) return h[k];
+        return null;
+      },
+    };
+    this._init = init;
+  }
+  FakeResponse.prototype.blob = function () {
+    var b = this._body;
+    return Promise.resolve(b instanceof Blob ? b : new Blob([b == null ? "" : b]));
+  };
+  FakeResponse.prototype.text = function () {
+    var b = this._body;
+    if (!(b instanceof Blob)) return Promise.resolve(b == null ? "" : String(b));
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error); };
+      fr.readAsText(b);
+    });
+  };
+  FakeResponse.prototype.json = function () { return this.text().then(JSON.parse); };
+  FakeResponse.prototype.clone = function () { return new FakeResponse(this._body, this._init); };
+  if (!window.Response) window.Response = FakeResponse;
+  if (!window.fetch) {
+    window.fetch = function (url, opts) {
+      opts = opts || {};
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open(opts.method || "GET", String(url), true);
+        var hs = opts.headers || {};
+        for (var k in hs) xhr.setRequestHeader(k, hs[k]);
+        xhr.responseType = "blob";
+        xhr.onload = function () {
+          resolve(new FakeResponse(xhr.response, { status: xhr.status, headers: function (n) { return xhr.getResponseHeader(n); } }));
+        };
+        xhr.onerror = function () { reject(new TypeError("Network request failed")); };
+        xhr.ontimeout = xhr.onerror;
+        xhr.send(opts.body == null ? null : opts.body);
+      });
+    };
+  }
+})();
+
+</script>
+<!-- /BUILD:polyfills -->
 </head>
 <body>
   <div id="loading" class="screen show"><div class="logo">FIT<span>SCREEN</span></div></div>
@@ -120,472 +244,825 @@
   <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
   <div id="info"></div>
 
+<!-- BUILD:player -->
 <script>
-var __async = (__this, __arguments, generator) => {
-  return new Promise((resolve, reject) => {
-    var fulfilled = (value) => {
-      try {
-        step(generator.next(value));
-      } catch (e) {
-        reject(e);
-      }
-    };
-    var rejected = (value) => {
-      try {
-        step(generator.throw(value));
-      } catch (e) {
-        reject(e);
-      }
-    };
-    var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
-    step((generator = generator.apply(__this, __arguments)).next());
-  });
+"use strict";
+var __generator = (this && this.__generator) || function (thisArg, body) {
+    var _ = { label: 0, sent: function() { if (t[0] & 1) throw t[1]; return t[1]; }, trys: [], ops: [] }, f, y, t, g = Object.create((typeof Iterator === "function" ? Iterator : Object).prototype);
+    return g.next = verb(0), g["throw"] = verb(1), g["return"] = verb(2), typeof Symbol === "function" && (g[Symbol.iterator] = function() { return this; }), g;
+    function verb(n) { return function (v) { return step([n, v]); }; }
+    function step(op) {
+        if (f) throw new TypeError("Generator is already executing.");
+        while (g && (g = 0, op[0] && (_ = 0)), _) try {
+            if (f = 1, y && (t = op[0] & 2 ? y["return"] : op[0] ? y["throw"] || ((t = y["return"]) && t.call(y), 0) : y.next) && !(t = t.call(y, op[1])).done) return t;
+            if (y = 0, t) op = [op[0] & 2, t.value];
+            switch (op[0]) {
+                case 0: case 1: t = op; break;
+                case 4: _.label++; return { value: op[1], done: false };
+                case 5: _.label++; y = op[1]; op = [0]; continue;
+                case 7: op = _.ops.pop(); _.trys.pop(); continue;
+                default:
+                    if (!(t = _.trys, t = t.length > 0 && t[t.length - 1]) && (op[0] === 6 || op[0] === 2)) { _ = 0; continue; }
+                    if (op[0] === 3 && (!t || (op[1] > t[0] && op[1] < t[3]))) { _.label = op[1]; break; }
+                    if (op[0] === 6 && _.label < t[1]) { _.label = t[1]; t = op; break; }
+                    if (t && _.label < t[2]) { _.label = t[2]; _.ops.push(op); break; }
+                    if (t[2]) _.ops.pop();
+                    _.trys.pop(); continue;
+            }
+            op = body.call(thisArg, _);
+        } catch (e) { op = [6, e]; y = 0; } finally { f = t = 0; }
+        if (op[0] & 5) throw op[1]; return { value: op[0] ? op[1] : void 0, done: true };
+    }
 };
-(() => {
-  "use strict";
-  const POLL_MS = 3e3;
-  const RETRY_MS = 5e3;
-  const CACHE_NAME = "fitscreen-videos-v1";
-  const KEY_DEVICE = "fitscreen.deviceId";
-  const KEY_PLAYLIST = "fitscreen.playlist";
-  const $ = (id) => document.getElementById(id);
-  const video = $("video");
-  const info = $("info");
-  const store = {
-    get(k) {
-      try {
-        return localStorage.getItem(k);
-      } catch (e) {
-        return null;
-      }
-    },
-    set(k, v) {
-      try {
-        v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
-      } catch (e) {
-      }
+var __values = (this && this.__values) || function(o) {
+    var s = typeof Symbol === "function" && Symbol.iterator, m = s && o[s], i = 0;
+    if (m) return m.call(o);
+    if (o && typeof o.length === "number") return {
+        next: function () {
+            if (o && i >= o.length) o = void 0;
+            return { value: o && o[i++], done: !o };
+        }
+    };
+    throw new TypeError(s ? "Object is not iterable." : "Symbol.iterator is not defined.");
+};
+var __read = (this && this.__read) || function (o, n) {
+    var m = typeof Symbol === "function" && o[Symbol.iterator];
+    if (!m) return o;
+    var i = m.call(o), r, ar = [], e;
+    try {
+        while ((n === void 0 || n-- > 0) && !(r = i.next()).done) ar.push(r.value);
     }
-  };
-  function randomId() {
-    if (crypto.randomUUID) return crypto.randomUUID();
-    const b = crypto.getRandomValues(new Uint8Array(16));
-    return Array.from(b, (x) => ("0" + x.toString(16)).slice(-2)).join("");
-  }
-  let deviceId = store.get(KEY_DEVICE);
-  if (!deviceId || !/^[A-Za-z0-9-]{16,64}$/.test(deviceId)) {
-    deviceId = randomId();
-    store.set(KEY_DEVICE, deviceId);
-  }
-  const hasCache = typeof caches !== "undefined";
-  const cacheKey = (id) => new URL("/__fitscreen_cache__/".concat(id), location.origin).toString();
-  const memoryBlobs = /* @__PURE__ */ new Map();
-  function showScreen(name) {
-    for (const id of ["loading", "pair", "idle"]) $(id).classList.toggle("show", id === name);
-    video.classList.toggle("show", name === "video");
-  }
-  const isShown = (id) => $(id).classList.contains("show");
-  let infoTimer = null;
-  function setInfo(text, ms) {
-    clearTimeout(infoTimer);
-    info.textContent = text || "";
-    info.classList.toggle("show", !!text);
-    if (text && ms) infoTimer = setTimeout(() => setInfo(""), ms);
-  }
-  let playlist = [];
-  const ready = /* @__PURE__ */ new Map();
-  let currentId = null;
-  let downloadingId = null;
-  let soundBlocked = false;
-  const itemOf = (id) => playlist.find((p) => p.videoId === id) || null;
-  function getCachedBlob(id) {
-    return __async(this, null, function* () {
-      if (hasCache) {
+    catch (error) { e = { error: error }; }
+    finally {
         try {
-          const res = yield (yield caches.open(CACHE_NAME)).match(cacheKey(id));
-          if (res) return yield res.blob();
-        } catch (e) {
+            if (r && !r.done && (m = i["return"])) m.call(i);
         }
-      }
-      return memoryBlobs.get(id) || null;
-    });
-  }
-  function saveBlob(id, blob) {
-    return __async(this, null, function* () {
-      if (hasCache) {
-        try {
-          yield (yield caches.open(CACHE_NAME)).put(cacheKey(id), new Response(blob, { headers: { "content-type": "video/mp4" } }));
-          return;
-        } catch (e) {
-        }
-      }
-      memoryBlobs.set(id, blob);
-    });
-  }
-  function removeLocal(id) {
-    return __async(this, null, function* () {
-      memoryBlobs.delete(id);
-      if (hasCache) {
-        try {
-          yield (yield caches.open(CACHE_NAME)).delete(cacheKey(id));
-        } catch (e) {
-        }
-      }
-    });
-  }
-  function download(item) {
-    return __async(this, null, function* () {
-      const res = yield fetch(item.url, { cache: "no-store" });
-      if (!res.ok || !res.body) throw new Error("Download failed: " + res.status);
-      const total = Number(res.headers.get("content-length")) || item.size || 0;
-      const reader = res.body.getReader();
-      const parts = [];
-      let got = 0, lastShown = 0;
-      for (; ; ) {
-        const { done, value } = yield reader.read();
-        if (done) break;
-        parts.push(value);
-        got += value.length;
-        if (total && !currentId && Date.now() - lastShown > 300) {
-          lastShown = Date.now();
-          setInfo("Downloading ad\u2026 ".concat(Math.floor(got / total * 100), "%"));
-        }
-      }
-      if (total && got !== total) throw new Error("Download incomplete");
-      return new Blob(parts, { type: "video/mp4" });
-    });
-  }
-  function downloadMissing() {
-    return __async(this, null, function* () {
-      if (downloadingId) return;
-      const item = playlist.find((p) => !ready.has(p.videoId));
-      if (!item) return;
-      downloadingId = item.videoId;
-      try {
-        let blob = yield getCachedBlob(item.videoId);
-        if (!blob) {
-          blob = yield download(item);
-          yield saveBlob(item.videoId, blob);
-        }
-        if (itemOf(item.videoId)) {
-          ready.set(item.videoId, URL.createObjectURL(blob));
-          if (!currentId) {
-            setInfo("");
-            playFrom(null);
-          }
-        }
-        downloadingId = null;
-        downloadMissing();
-      } catch (e) {
-        console.warn("[FITSCREEN]", e);
-        downloadingId = null;
-        if (!currentId) setInfo("Download interrupted, retrying\u2026", 4e3);
-      }
-    });
-  }
-  function playWithSound(muted) {
-    return __async(this, null, function* () {
-      video.muted = !!muted;
-      soundBlocked = false;
-      try {
-        yield video.play();
-      } catch (e) {
-        if (!muted) {
-          video.muted = true;
-          soundBlocked = true;
-          try {
-            yield video.play();
-          } catch (e2) {
-          }
-          setInfo("Click once on this screen to turn the sound on");
-        }
-      }
-    });
-  }
-  function startItem(item) {
-    currentId = item.videoId;
-    video.controls = false;
-    video.loop = playlist.length === 1;
-    const url = ready.get(item.videoId);
-    if (video.src !== url) video.src = url;
-    else video.currentTime = 0;
-    showScreen("video");
-    playWithSound(item.muted);
-  }
-  function playFrom(afterId) {
-    if (!playlist.length) return;
-    const start = afterId ? playlist.findIndex((p) => p.videoId === afterId) : -1;
-    for (let i = 1; i <= playlist.length; i++) {
-      const item = playlist[(start + i + playlist.length) % playlist.length];
-      if (ready.has(item.videoId)) {
-        startItem(item);
-        return;
-      }
+        finally { if (e) throw e.error; }
     }
-    currentId = null;
-    video.removeAttribute("src");
-    video.load();
-    showScreen("idle");
-  }
-  video.addEventListener("ended", () => playFrom(currentId));
-  function stopAll(screen) {
-    playlist = [];
-    store.set(KEY_PLAYLIST, null);
-    currentId = null;
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    for (const url of ready.values()) URL.revokeObjectURL(url);
-    ready.clear();
-    soundBlocked = false;
-    setInfo("");
-    showScreen(screen);
-  }
-  function applyPlaylist(list) {
-    const before = currentId ? playlist.findIndex((p) => p.videoId === currentId) : -1;
-    const oldList = playlist;
-    playlist = list;
-    store.set(KEY_PLAYLIST, JSON.stringify(list));
-    for (const [id, url] of ready) {
-      if (!itemOf(id)) {
-        URL.revokeObjectURL(url);
-        ready.delete(id);
-        removeLocal(id);
-      }
+    return ar;
+};
+var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
+    if (pack || arguments.length === 2) for (var i = 0, l = from.length, ar; i < l; i++) {
+        if (ar || !(i in from)) {
+            if (!ar) ar = Array.prototype.slice.call(from, 0, i);
+            ar[i] = from[i];
+        }
     }
-    if (currentId && itemOf(currentId)) {
-      video.loop = playlist.length === 1;
-      const item = itemOf(currentId);
-      if (!item.muted && video.muted && !soundBlocked) playWithSound(false);
-      if (item.muted && !video.muted) {
-        video.muted = true;
+    return to.concat(ar || Array.prototype.slice.call(from));
+};
+var __async = function (__this, __arguments, generator) {
+    return new Promise(function (resolve, reject) {
+        var fulfilled = function (value) {
+            try {
+                step(generator.next(value));
+            }
+            catch (e) {
+                reject(e);
+            }
+        };
+        var rejected = function (value) {
+            try {
+                step(generator.throw(value));
+            }
+            catch (e) {
+                reject(e);
+            }
+        };
+        var step = function (x) { return x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected); };
+        step((generator = generator.apply(__this, __arguments)).next());
+    });
+};
+(function () {
+    "use strict";
+    var POLL_MS = 3e3;
+    var RETRY_MS = 5e3;
+    var CACHE_NAME = "fitscreen-videos-v1";
+    var KEY_DEVICE = "fitscreen.deviceId";
+    var KEY_PLAYLIST = "fitscreen.playlist";
+    var $ = function (id) { return document.getElementById(id); };
+    var video = $("video");
+    var info = $("info");
+    var store = {
+        get: function (k) {
+            try {
+                return localStorage.getItem(k);
+            }
+            catch (e) {
+                return null;
+            }
+        },
+        set: function (k, v) {
+            try {
+                v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+            }
+            catch (e) {
+            }
+        }
+    };
+    function randomId() {
+        if (crypto.randomUUID)
+            return crypto.randomUUID();
+        var b = crypto.getRandomValues(new Uint8Array(16));
+        return Array.from(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+    }
+    var deviceId = store.get(KEY_DEVICE);
+    if (!deviceId || !/^[A-Za-z0-9-]{16,64}$/.test(deviceId)) {
+        deviceId = randomId();
+        store.set(KEY_DEVICE, deviceId);
+    }
+    var hasCache = typeof caches !== "undefined";
+    var cacheKey = function (id) { return new URL("/__fitscreen_cache__/".concat(id), location.origin).toString(); };
+    var memoryBlobs = /* @__PURE__ */ new Map();
+    function showScreen(name) {
+        var e_1, _a;
+        try {
+            for (var _b = __values(["loading", "pair", "idle"]), _c = _b.next(); !_c.done; _c = _b.next()) {
+                var id = _c.value;
+                $(id).classList.toggle("show", id === name);
+            }
+        }
+        catch (e_1_1) { e_1 = { error: e_1_1 }; }
+        finally {
+            try {
+                if (_c && !_c.done && (_a = _b.return)) _a.call(_b);
+            }
+            finally { if (e_1) throw e_1.error; }
+        }
+        video.classList.toggle("show", name === "video");
+    }
+    var isShown = function (id) { return $(id).classList.contains("show"); };
+    var infoTimer = null;
+    function setInfo(text, ms) {
+        clearTimeout(infoTimer);
+        info.textContent = text || "";
+        info.classList.toggle("show", !!text);
+        if (text && ms)
+            infoTimer = setTimeout(function () { return setInfo(""); }, ms);
+    }
+    var playlist = [];
+    var ready = /* @__PURE__ */ new Map();
+    var currentId = null;
+    var downloadingId = null;
+    var soundBlocked = false;
+    var itemOf = function (id) { return playlist.find(function (p) { return p.videoId === id; }) || null; };
+    function getCachedBlob(id) {
+        return __async(this, null, function () {
+            var res, e_2;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        if (!hasCache) return [3 /*break*/, 7];
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 6, , 7]);
+                        return [4 /*yield*/, caches.open(CACHE_NAME)];
+                    case 2: return [4 /*yield*/, (_a.sent()).match(cacheKey(id))];
+                    case 3:
+                        res = _a.sent();
+                        if (!res) return [3 /*break*/, 5];
+                        return [4 /*yield*/, res.blob()];
+                    case 4: return [2 /*return*/, _a.sent()];
+                    case 5: return [3 /*break*/, 7];
+                    case 6:
+                        e_2 = _a.sent();
+                        return [3 /*break*/, 7];
+                    case 7: return [2 /*return*/, memoryBlobs.get(id) || null];
+                }
+            });
+        });
+    }
+    function saveBlob(id, blob) {
+        return __async(this, null, function () {
+            var e_3;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        if (!hasCache) return [3 /*break*/, 5];
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 4, , 5]);
+                        return [4 /*yield*/, caches.open(CACHE_NAME)];
+                    case 2: return [4 /*yield*/, (_a.sent()).put(cacheKey(id), new Response(blob, { headers: { "content-type": "video/mp4" } }))];
+                    case 3:
+                        _a.sent();
+                        return [2 /*return*/];
+                    case 4:
+                        e_3 = _a.sent();
+                        return [3 /*break*/, 5];
+                    case 5:
+                        memoryBlobs.set(id, blob);
+                        return [2 /*return*/];
+                }
+            });
+        });
+    }
+    function removeLocal(id) {
+        return __async(this, null, function () {
+            var e_4;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        memoryBlobs.delete(id);
+                        if (!hasCache) return [3 /*break*/, 5];
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 4, , 5]);
+                        return [4 /*yield*/, caches.open(CACHE_NAME)];
+                    case 2: return [4 /*yield*/, (_a.sent()).delete(cacheKey(id))];
+                    case 3:
+                        _a.sent();
+                        return [3 /*break*/, 5];
+                    case 4:
+                        e_4 = _a.sent();
+                        return [3 /*break*/, 5];
+                    case 5: return [2 /*return*/];
+                }
+            });
+        });
+    }
+    function download(item) {
+        return __async(this, null, function () {
+            var res, total, reader, parts, got, lastShown, _a, done, value;
+            return __generator(this, function (_b) {
+                switch (_b.label) {
+                    case 0: return [4 /*yield*/, fetch(item.url, { cache: "no-store" })];
+                    case 1:
+                        res = _b.sent();
+                        if (!res.ok)
+                            throw new Error("Download failed: " + res.status);
+                        if (!(!res.body || !res.body.getReader)) return [3 /*break*/, 3];
+                        return [4 /*yield*/, res.blob()];
+                    case 2: return [2 /*return*/, _b.sent()]; // old TV browsers: no progress, same result
+                    case 3:
+                        total = Number(res.headers.get("content-length")) || item.size || 0;
+                        reader = res.body.getReader();
+                        parts = [];
+                        got = 0, lastShown = 0;
+                        _b.label = 4;
+                    case 4: return [4 /*yield*/, reader.read()];
+                    case 5:
+                        _a = _b.sent(), done = _a.done, value = _a.value;
+                        if (done)
+                            return [3 /*break*/, 7];
+                        parts.push(value);
+                        got += value.length;
+                        if (total && !currentId && Date.now() - lastShown > 300) {
+                            lastShown = Date.now();
+                            setInfo("Downloading ad\u2026 ".concat(Math.floor(got / total * 100), "%"));
+                        }
+                        _b.label = 6;
+                    case 6: return [3 /*break*/, 4];
+                    case 7:
+                        if (total && got !== total)
+                            throw new Error("Download incomplete");
+                        return [2 /*return*/, new Blob(parts, { type: "video/mp4" })];
+                }
+            });
+        });
+    }
+    function downloadMissing() {
+        return __async(this, null, function () {
+            var item, blob, e_5;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        if (downloadingId)
+                            return [2 /*return*/];
+                        item = playlist.find(function (p) { return !ready.has(p.videoId); });
+                        if (!item)
+                            return [2 /*return*/];
+                        downloadingId = item.videoId;
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 6, , 7]);
+                        return [4 /*yield*/, getCachedBlob(item.videoId)];
+                    case 2:
+                        blob = _a.sent();
+                        if (!!blob) return [3 /*break*/, 5];
+                        return [4 /*yield*/, download(item)];
+                    case 3:
+                        blob = _a.sent();
+                        return [4 /*yield*/, saveBlob(item.videoId, blob)];
+                    case 4:
+                        _a.sent();
+                        _a.label = 5;
+                    case 5:
+                        if (itemOf(item.videoId)) {
+                            ready.set(item.videoId, URL.createObjectURL(blob));
+                            if (!currentId) {
+                                setInfo("");
+                                playFrom(null);
+                            }
+                        }
+                        downloadingId = null;
+                        downloadMissing();
+                        return [3 /*break*/, 7];
+                    case 6:
+                        e_5 = _a.sent();
+                        console.warn("[FITSCREEN]", e_5);
+                        downloadingId = null;
+                        if (!currentId)
+                            setInfo("Download interrupted, retrying\u2026", 4e3);
+                        return [3 /*break*/, 7];
+                    case 7: return [2 /*return*/];
+                }
+            });
+        });
+    }
+    function playWithSound(muted) {
+        return __async(this, null, function () {
+            var e_6, e2_1;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        video.muted = !!muted;
+                        soundBlocked = false;
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 3, , 9]);
+                        return [4 /*yield*/, video.play()];
+                    case 2:
+                        _a.sent();
+                        return [3 /*break*/, 9];
+                    case 3:
+                        e_6 = _a.sent();
+                        if (!!muted) return [3 /*break*/, 8];
+                        video.muted = true;
+                        soundBlocked = true;
+                        _a.label = 4;
+                    case 4:
+                        _a.trys.push([4, 6, , 7]);
+                        return [4 /*yield*/, video.play()];
+                    case 5:
+                        _a.sent();
+                        return [3 /*break*/, 7];
+                    case 6:
+                        e2_1 = _a.sent();
+                        return [3 /*break*/, 7];
+                    case 7:
+                        setInfo("Click once on this screen to turn the sound on");
+                        _a.label = 8;
+                    case 8: return [3 /*break*/, 9];
+                    case 9: return [2 /*return*/];
+                }
+            });
+        });
+    }
+    function startItem(item) {
+        currentId = item.videoId;
+        video.controls = false;
+        video.loop = playlist.length === 1;
+        var url = ready.get(item.videoId);
+        if (video.src !== url)
+            video.src = url;
+        else
+            video.currentTime = 0;
+        showScreen("video");
+        playWithSound(item.muted);
+    }
+    function playFrom(afterId) {
+        if (!playlist.length)
+            return;
+        var start = afterId ? playlist.findIndex(function (p) { return p.videoId === afterId; }) : -1;
+        for (var i = 1; i <= playlist.length; i++) {
+            var item = playlist[(start + i + playlist.length) % playlist.length];
+            if (ready.has(item.videoId)) {
+                startItem(item);
+                return;
+            }
+        }
+        currentId = null;
+        video.removeAttribute("src");
+        video.load();
+        showScreen("idle");
+    }
+    video.addEventListener("ended", function () { return playFrom(currentId); });
+    function stopAll(screen) {
+        var e_7, _a;
+        playlist = [];
+        store.set(KEY_PLAYLIST, null);
+        currentId = null;
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        try {
+            for (var _b = __values(ready.values()), _c = _b.next(); !_c.done; _c = _b.next()) {
+                var url = _c.value;
+                URL.revokeObjectURL(url);
+            }
+        }
+        catch (e_7_1) { e_7 = { error: e_7_1 }; }
+        finally {
+            try {
+                if (_c && !_c.done && (_a = _b.return)) _a.call(_b);
+            }
+            finally { if (e_7) throw e_7.error; }
+        }
+        ready.clear();
         soundBlocked = false;
         setInfo("");
-      }
-      if (video.paused && !video.ended) video.play().catch(() => {
-      });
-    } else if (currentId) {
-      const prev = before > 0 ? oldList[before - 1] : null;
-      currentId = null;
-      playFrom(prev && itemOf(prev.videoId) ? prev.videoId : null);
-    } else if (!currentId) {
-      playFrom(null);
+        showScreen(screen);
     }
-    downloadMissing();
-  }
-  video.addEventListener("error", () => __async(null, null, function* () {
-    if (!currentId) return;
-    const id = currentId;
-    console.warn("[FITSCREEN] video error, re-downloading", id);
-    const url = ready.get(id);
-    if (url) URL.revokeObjectURL(url);
-    ready.delete(id);
-    yield removeLocal(id);
-    playFrom(id);
-    downloadMissing();
-  }));
-  video.addEventListener("pause", () => {
-    if (currentId && !video.ended) setTimeout(() => currentId && video.paused && !video.ended && video.play().catch(() => {
-    }), 1e3);
-  });
-  const KEY_SCREEN = "fitscreen.screen";
-  const WX_ICONS = [[0, "\u2600\uFE0F"], [1, "\u{1F324}\uFE0F"], [2, "\u26C5"], [3, "\u2601\uFE0F"], [48, "\u{1F32B}\uFE0F"], [57, "\u{1F326}\uFE0F"], [67, "\u{1F327}\uFE0F"], [77, "\u2744\uFE0F"], [82, "\u{1F327}\uFE0F"], [86, "\u{1F328}\uFE0F"], [99, "\u26C8\uFE0F"]];
-  const wxIcon = (code) => (WX_ICONS.find(([max]) => code <= max) || [0, "\u2601\uFE0F"])[1];
-  let screenJson = "";
-  let logoUrl = null, logoObjectUrl = null;
-  let tickerText = "";
-  function showLogo(url) {
-    return __async(this, null, function* () {
-      if (url === logoUrl) return;
-      logoUrl = url;
-      const img = $("logo");
-      if (!url) {
-        img.classList.remove("show");
-        img.removeAttribute("src");
-        return;
-      }
-      let src = url;
-      try {
-        if (hasCache) {
-          const cache = yield caches.open(CACHE_NAME);
-          let res = yield cache.match(new URL(url, location.origin).toString());
-          if (!res) {
-            const fresh = yield fetch(url);
-            if (fresh.ok) {
-              yield cache.put(new URL(url, location.origin).toString(), fresh.clone());
-              res = fresh;
+    function applyPlaylist(list) {
+        var e_8, _a;
+        var before = currentId ? playlist.findIndex(function (p) { return p.videoId === currentId; }) : -1;
+        var oldList = playlist;
+        playlist = list;
+        store.set(KEY_PLAYLIST, JSON.stringify(list));
+        try {
+            for (var ready_1 = __values(ready), ready_1_1 = ready_1.next(); !ready_1_1.done; ready_1_1 = ready_1.next()) {
+                var _b = __read(ready_1_1.value, 2), id = _b[0], url = _b[1];
+                if (!itemOf(id)) {
+                    URL.revokeObjectURL(url);
+                    ready.delete(id);
+                    removeLocal(id);
+                }
             }
-          }
-          if (res) {
-            if (logoObjectUrl) URL.revokeObjectURL(logoObjectUrl);
-            logoObjectUrl = URL.createObjectURL(yield res.blob());
-            src = logoObjectUrl;
-          }
         }
-      } catch (e) {
-      }
-      if (logoUrl !== url) return;
-      img.src = src;
-      img.classList.add("show");
-    });
-  }
-  function applyScreen(sc) {
-    if (!sc) return;
-    const j = JSON.stringify(sc);
-    if (j === screenJson) return;
-    screenJson = j;
-    store.set(KEY_SCREEN, j);
-    const split = sc.layout === "split";
-    document.body.classList.toggle("split", split);
-    document.body.classList.toggle("has-ticker", split && sc.ticker.length > 0);
-    $("gym").textContent = sc.gymName || (sc.logoUrl ? "" : "Welcome");
-    $("gym").style.display = $("gym").textContent ? "" : "none";
-    showLogo(sc.logoUrl);
-    const w = sc.weather;
-    $("wx").classList.toggle("show", !!w);
-    if (w) {
-      $("wx-city").textContent = w.city;
-      $("wx-ico").textContent = wxIcon(w.current.code);
-      $("wx-tmp").innerHTML = "".concat(w.current.temp, "<sup>\xB0").concat(w.unit, "</sup>");
-      $("wx-days").innerHTML = w.days.slice(1, 4).map((d) => {
-        const day = (/* @__PURE__ */ new Date(d.date + "T12:00:00")).toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
-        return '<div class="wx-day"><span>'.concat(day, "</span><span>").concat(wxIcon(d.code), '</span><span class="hl">').concat(d.max, "\xB0 <span>/ ").concat(d.min, "\xB0</span></span></div>");
-      }).join("");
-    }
-    const text = split ? sc.ticker.join("\0") : "";
-    if (text !== tickerText) {
-      tickerText = text;
-      const inner = $("ticker-inner");
-      inner.innerHTML = "";
-      sc.ticker.forEach((line, i) => {
-        if (i) {
-          const sep = document.createElement("span");
-          sep.className = "sep";
-          sep.textContent = "\u25CF";
-          inner.appendChild(sep);
+        catch (e_8_1) { e_8 = { error: e_8_1 }; }
+        finally {
+            try {
+                if (ready_1_1 && !ready_1_1.done && (_a = ready_1.return)) _a.call(ready_1);
+            }
+            finally { if (e_8) throw e_8.error; }
         }
-        inner.appendChild(document.createTextNode(line));
-      });
-      if (sc.ticker.length === 1) { inner.appendChild(Object.assign(document.createElement("span"), { className: "sep", textContent: "\u25CF" })); inner.appendChild(document.createTextNode(sc.ticker[0])); }
-      requestAnimationFrame(() => {
-        const pxPerSecond = Math.max(80, window.innerWidth * 0.075);
-        inner.style.animationDuration = "".concat(Math.max(8, inner.scrollWidth / pxPerSecond), "s");
-      });
+        if (currentId && itemOf(currentId)) {
+            video.loop = playlist.length === 1;
+            var item = itemOf(currentId);
+            if (!item.muted && video.muted && !soundBlocked)
+                playWithSound(false);
+            if (item.muted && !video.muted) {
+                video.muted = true;
+                soundBlocked = false;
+                setInfo("");
+            }
+            if (video.paused && !video.ended)
+                video.play().catch(function () {
+                });
+        }
+        else if (currentId) {
+            var prev = before > 0 ? oldList[before - 1] : null;
+            currentId = null;
+            playFrom(prev && itemOf(prev.videoId) ? prev.videoId : null);
+        }
+        else if (!currentId) {
+            playFrom(null);
+        }
+        downloadMissing();
     }
-  }
-  function tickClock() {
-    const now = /* @__PURE__ */ new Date();
-    const parts = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" }).split(" ");
-    $("time").innerHTML = "".concat(parts[0], "<small>").concat(parts[1] || "", "</small>");
-    $("date").textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  }
-  tickClock();
-  setInterval(tickClock, 1e3);
-  try {
-    applyScreen(JSON.parse(store.get(KEY_SCREEN) || "null"));
-  } catch (e) {
-  }
-  let pollTimer = null;
-  let online = true;
-  function poll() {
-    return __async(this, null, function* () {
-      clearTimeout(pollTimer);
-      let next = POLL_MS;
-      try {
-        const res = yield fetch("/api/player/poll", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ deviceId, onScreen: currentId }),
-          cache: "no-store"
+    video.addEventListener("error", function () { return __async(null, null, function () {
+        var id, url;
+        return __generator(this, function (_a) {
+            switch (_a.label) {
+                case 0:
+                    if (!currentId)
+                        return [2 /*return*/];
+                    id = currentId;
+                    console.warn("[FITSCREEN] video error, re-downloading", id);
+                    url = ready.get(id);
+                    if (url)
+                        URL.revokeObjectURL(url);
+                    ready.delete(id);
+                    return [4 /*yield*/, removeLocal(id)];
+                case 1:
+                    _a.sent();
+                    playFrom(id);
+                    downloadMissing();
+                    return [2 /*return*/];
+            }
         });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = yield res.json();
-        if (!online) {
-          online = true;
-          if (!currentId && !soundBlocked && !downloadingId) setInfo("Back online", 3e3);
-        }
-        if (!data.paired) {
-          if (currentId || playlist.length || !isShown("pair")) stopAll("pair");
-          $("code").textContent = data.code;
-        } else if (applyScreen(data.screen), !data.playlist.length) {
-          if (currentId || playlist.length || !isShown("idle")) stopAll("idle");
-        } else {
-          if (!currentId && (isShown("loading") || isShown("pair"))) showScreen("idle");
-          applyPlaylist(data.playlist);
-        }
-      } catch (e) {
-        online = false;
-        if (!currentId && !soundBlocked && !downloadingId) setInfo("Offline \u2014 reconnecting\u2026");
-        if (isShown("loading")) showScreen("idle");
-        next = RETRY_MS;
-      }
-      pollTimer = setTimeout(poll, next);
+    }); });
+    video.addEventListener("pause", function () {
+        if (currentId && !video.ended)
+            setTimeout(function () { return currentId && video.paused && !video.ended && video.play().catch(function () {
+            }); }, 1e3);
     });
-  }
-  window.addEventListener("online", () => poll());
-  function boot() {
-    return __async(this, null, function* () {
-      try {
-        const saved = JSON.parse(store.get(KEY_PLAYLIST) || "null");
-        if (Array.isArray(saved) && saved.length) {
-          playlist = saved;
-          for (const item of saved) {
-            const blob = yield getCachedBlob(item.videoId);
-            if (blob) ready.set(item.videoId, URL.createObjectURL(blob));
-          }
-          playFrom(null);
-        }
-      } catch (e) {
-      }
-      poll();
-    });
-  }
-  document.addEventListener("click", () => {
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {
-      });
+    var KEY_SCREEN = "fitscreen.screen";
+    // Weather icons as small drawings (old TV browsers have no colour emoji).
+    var SUN = '<circle cx="12" cy="12" r="4.5" fill="#FFC83D"/><g stroke="#FFC83D" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g>';
+    var CLOUD = function (y) { return '<path d="M7 ' + (18 + y) + 'h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.6 1.6A3.3 3.3 0 0 0 7 ' + (18 + y) + 'z" fill="#E6ECF5"/>'; };
+    var DROPS = '<g stroke="#5AB0FF" stroke-width="2" stroke-linecap="round"><path d="M8 19.5l-1 2.5M12 19.5l-1 2.5M16 19.5l-1 2.5"/></g>';
+    var FLAKES = '<g fill="#FFFFFF"><circle cx="8" cy="20.5" r="1.2"/><circle cx="12" cy="21.5" r="1.2"/><circle cx="16" cy="20.5" r="1.2"/></g>';
+    var BOLT = '<path d="M12.5 17l-2.5 4h2.5l-1.5 3 4-5h-2.5l1.5-2z" fill="#FFC83D"/>';
+    var svg = function (inner) { return '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">' + inner + "</svg>"; };
+    var wxIcon = function (code) {
+        if (code <= 0)
+            return svg(SUN);
+        if (code <= 2)
+            return svg('<g transform="translate(-3 -4) scale(.8)">' + SUN + "</g>" + CLOUD(0));
+        if (code <= 3)
+            return svg(CLOUD(-2));
+        if (code <= 48)
+            return svg('<g stroke="#C9D2E0" stroke-width="2" stroke-linecap="round"><path d="M4 9h16M3 13h18M5 17h14"/></g>');
+        if (code <= 67 || (code >= 80 && code <= 82))
+            return svg(CLOUD(-4) + DROPS);
+        if (code <= 77 || code <= 86)
+            return svg(CLOUD(-4) + FLAKES);
+        return svg(CLOUD(-5) + BOLT);
+    };
+    var screenJson = "";
+    var logoUrl = null, logoObjectUrl = null;
+    var tickerText = "";
+    function showLogo(url) {
+        return __async(this, null, function () {
+            var img, src, cache, res, fresh, _a, _b, e_9;
+            return __generator(this, function (_c) {
+                switch (_c.label) {
+                    case 0:
+                        if (url === logoUrl)
+                            return [2 /*return*/];
+                        logoUrl = url;
+                        img = $("logo");
+                        if (!url) {
+                            img.classList.remove("show");
+                            img.removeAttribute("src");
+                            return [2 /*return*/];
+                        }
+                        src = url;
+                        _c.label = 1;
+                    case 1:
+                        _c.trys.push([1, 9, , 10]);
+                        if (!hasCache) return [3 /*break*/, 8];
+                        return [4 /*yield*/, caches.open(CACHE_NAME)];
+                    case 2:
+                        cache = _c.sent();
+                        return [4 /*yield*/, cache.match(new URL(url, location.origin).toString())];
+                    case 3:
+                        res = _c.sent();
+                        if (!!res) return [3 /*break*/, 6];
+                        return [4 /*yield*/, fetch(url)];
+                    case 4:
+                        fresh = _c.sent();
+                        if (!fresh.ok) return [3 /*break*/, 6];
+                        return [4 /*yield*/, cache.put(new URL(url, location.origin).toString(), fresh.clone())];
+                    case 5:
+                        _c.sent();
+                        res = fresh;
+                        _c.label = 6;
+                    case 6:
+                        if (!res) return [3 /*break*/, 8];
+                        if (logoObjectUrl)
+                            URL.revokeObjectURL(logoObjectUrl);
+                        _b = (_a = URL).createObjectURL;
+                        return [4 /*yield*/, res.blob()];
+                    case 7:
+                        logoObjectUrl = _b.apply(_a, [_c.sent()]);
+                        src = logoObjectUrl;
+                        _c.label = 8;
+                    case 8: return [3 /*break*/, 10];
+                    case 9:
+                        e_9 = _c.sent();
+                        return [3 /*break*/, 10];
+                    case 10:
+                        if (logoUrl !== url)
+                            return [2 /*return*/];
+                        img.src = src;
+                        img.classList.add("show");
+                        return [2 /*return*/];
+                }
+            });
+        });
     }
-    if (currentId && video.paused) video.play().catch(() => {
-    });
-    const item = itemOf(currentId);
-    if (soundBlocked && item && !item.muted) {
-      video.muted = false;
-      soundBlocked = false;
-      setInfo("");
-      video.play().catch(() => {
-      });
-    }
-  });
-  let cursorTimer = null;
-  function wakeCursor() {
-    document.body.classList.remove("hide-cursor");
-    clearTimeout(cursorTimer);
-    cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 2e3);
-  }
-  document.addEventListener("mousemove", wakeCursor);
-  wakeCursor();
-  let wakeLock = null;
-  function keepAwake() {
-    return __async(this, null, function* () {
-      try {
-        if ("wakeLock" in navigator && !wakeLock) {
-          wakeLock = yield navigator.wakeLock.request("screen");
-          wakeLock.addEventListener("release", () => wakeLock = null);
+    function applyScreen(sc) {
+        if (!sc)
+            return;
+        var j = JSON.stringify(sc);
+        if (j === screenJson)
+            return;
+        screenJson = j;
+        store.set(KEY_SCREEN, j);
+        var split = sc.layout === "split";
+        document.body.classList.toggle("split", split);
+        document.body.classList.toggle("has-ticker", split && sc.ticker.length > 0);
+        $("gym").textContent = sc.gymName || (sc.logoUrl ? "" : "Welcome");
+        $("gym").style.display = $("gym").textContent ? "" : "none";
+        showLogo(sc.logoUrl);
+        var w = sc.weather;
+        $("wx").classList.toggle("show", !!w);
+        if (w) {
+            $("wx-city").textContent = w.city;
+            $("wx-ico").innerHTML = wxIcon(w.current.code);
+            $("wx-tmp").innerHTML = "".concat(w.current.temp, "<sup>\xB0").concat(w.unit, "</sup>");
+            $("wx-days").innerHTML = w.days.slice(1, 4).map(function (d) {
+                var day = ( /* @__PURE__ */new Date(d.date + "T12:00:00")).toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
+                return '<div class="wx-day"><span>'.concat(day, "</span><span>").concat(wxIcon(d.code), '</span><span class="hl">').concat(d.max, "\xB0 <span>/ ").concat(d.min, "\xB0</span></span></div>");
+            }).join("");
         }
-      } catch (e) {
-      }
+        var text = split ? sc.ticker.join("\0") : "";
+        if (text !== tickerText) {
+            tickerText = text;
+            var inner_1 = $("ticker-inner");
+            inner_1.innerHTML = "";
+            sc.ticker.forEach(function (line, i) {
+                if (i) {
+                    var sep = document.createElement("span");
+                    sep.className = "sep";
+                    sep.textContent = "\u25CF";
+                    inner_1.appendChild(sep);
+                }
+                inner_1.appendChild(document.createTextNode(line));
+            });
+            if (sc.ticker.length === 1) {
+                inner_1.appendChild(Object.assign(document.createElement("span"), { className: "sep", textContent: "\u25CF" }));
+                inner_1.appendChild(document.createTextNode(sc.ticker[0]));
+            }
+            requestAnimationFrame(function () {
+                var pxPerSecond = Math.max(80, window.innerWidth * 0.075);
+                inner_1.style.animationDuration = "".concat(Math.max(8, inner_1.scrollWidth / pxPerSecond), "s");
+            });
+        }
+    }
+    function tickClock() {
+        var now = /* @__PURE__ */ new Date();
+        var parts = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" }).split(" ");
+        $("time").innerHTML = "".concat(parts[0], "<small>").concat(parts[1] || "", "</small>");
+        $("date").textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    }
+    tickClock();
+    setInterval(tickClock, 1e3);
+    try {
+        applyScreen(JSON.parse(store.get(KEY_SCREEN) || "null"));
+    }
+    catch (e) {
+    }
+    var pollTimer = null;
+    var online = true;
+    function poll() {
+        return __async(this, null, function () {
+            var next, res, data, e_10;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        clearTimeout(pollTimer);
+                        next = POLL_MS;
+                        _a.label = 1;
+                    case 1:
+                        _a.trys.push([1, 4, , 5]);
+                        return [4 /*yield*/, fetch("/api/player/poll", {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ deviceId: deviceId, onScreen: currentId }),
+                                cache: "no-store"
+                            })];
+                    case 2:
+                        res = _a.sent();
+                        if (!res.ok)
+                            throw new Error("HTTP " + res.status);
+                        return [4 /*yield*/, res.json()];
+                    case 3:
+                        data = _a.sent();
+                        if (!online) {
+                            online = true;
+                            if (!currentId && !soundBlocked && !downloadingId)
+                                setInfo("Back online", 3e3);
+                        }
+                        if (!data.paired) {
+                            if (currentId || playlist.length || !isShown("pair"))
+                                stopAll("pair");
+                            $("code").textContent = data.code;
+                        }
+                        else if (applyScreen(data.screen), !data.playlist.length) {
+                            if (currentId || playlist.length || !isShown("idle"))
+                                stopAll("idle");
+                        }
+                        else {
+                            if (!currentId && (isShown("loading") || isShown("pair")))
+                                showScreen("idle");
+                            applyPlaylist(data.playlist);
+                        }
+                        return [3 /*break*/, 5];
+                    case 4:
+                        e_10 = _a.sent();
+                        online = false;
+                        if (!currentId && !soundBlocked && !downloadingId)
+                            setInfo("Offline \u2014 reconnecting\u2026");
+                        if (isShown("loading"))
+                            showScreen("idle");
+                        next = RETRY_MS;
+                        return [3 /*break*/, 5];
+                    case 5:
+                        pollTimer = setTimeout(poll, next);
+                        return [2 /*return*/];
+                }
+            });
+        });
+    }
+    window.addEventListener("online", function () { return poll(); });
+    function boot() {
+        return __async(this, null, function () {
+            var saved, saved_1, saved_1_1, item, blob, e_11_1, e_12;
+            var e_11, _a;
+            return __generator(this, function (_b) {
+                switch (_b.label) {
+                    case 0:
+                        _b.trys.push([0, 10, , 11]);
+                        saved = JSON.parse(store.get(KEY_PLAYLIST) || "null");
+                        if (!(Array.isArray(saved) && saved.length)) return [3 /*break*/, 9];
+                        playlist = saved;
+                        _b.label = 1;
+                    case 1:
+                        _b.trys.push([1, 6, 7, 8]);
+                        saved_1 = __values(saved), saved_1_1 = saved_1.next();
+                        _b.label = 2;
+                    case 2:
+                        if (!!saved_1_1.done) return [3 /*break*/, 5];
+                        item = saved_1_1.value;
+                        return [4 /*yield*/, getCachedBlob(item.videoId)];
+                    case 3:
+                        blob = _b.sent();
+                        if (blob)
+                            ready.set(item.videoId, URL.createObjectURL(blob));
+                        _b.label = 4;
+                    case 4:
+                        saved_1_1 = saved_1.next();
+                        return [3 /*break*/, 2];
+                    case 5: return [3 /*break*/, 8];
+                    case 6:
+                        e_11_1 = _b.sent();
+                        e_11 = { error: e_11_1 };
+                        return [3 /*break*/, 8];
+                    case 7:
+                        try {
+                            if (saved_1_1 && !saved_1_1.done && (_a = saved_1.return)) _a.call(saved_1);
+                        }
+                        finally { if (e_11) throw e_11.error; }
+                        return [7 /*endfinally*/];
+                    case 8:
+                        playFrom(null);
+                        _b.label = 9;
+                    case 9: return [3 /*break*/, 11];
+                    case 10:
+                        e_12 = _b.sent();
+                        return [3 /*break*/, 11];
+                    case 11:
+                        poll();
+                        return [2 /*return*/];
+                }
+            });
+        });
+    }
+    document.addEventListener("click", function () {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            Promise.resolve(document.documentElement.requestFullscreen()).catch(function () {
+            });
+        }
+        if (currentId && video.paused)
+            video.play().catch(function () {
+            });
+        var item = itemOf(currentId);
+        if (soundBlocked && item && !item.muted) {
+            video.muted = false;
+            soundBlocked = false;
+            setInfo("");
+            video.play().catch(function () {
+            });
+        }
     });
-  }
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") keepAwake();
-  });
-  keepAwake();
-  window.__fitscreen = { get currentId() {
-    return currentId;
-  }, get readyIds() {
-    return [...ready.keys()];
-  }, deviceId };
-  boot();
+    var cursorTimer = null;
+    function wakeCursor() {
+        document.body.classList.remove("hide-cursor");
+        clearTimeout(cursorTimer);
+        cursorTimer = setTimeout(function () { return document.body.classList.add("hide-cursor"); }, 2e3);
+    }
+    document.addEventListener("mousemove", wakeCursor);
+    wakeCursor();
+    var wakeLock = null;
+    function keepAwake() {
+        return __async(this, null, function () {
+            var e_13;
+            return __generator(this, function (_a) {
+                switch (_a.label) {
+                    case 0:
+                        _a.trys.push([0, 3, , 4]);
+                        if (!("wakeLock" in navigator && !wakeLock)) return [3 /*break*/, 2];
+                        return [4 /*yield*/, navigator.wakeLock.request("screen")];
+                    case 1:
+                        wakeLock = _a.sent();
+                        wakeLock.addEventListener("release", function () { return wakeLock = null; });
+                        _a.label = 2;
+                    case 2: return [3 /*break*/, 4];
+                    case 3:
+                        e_13 = _a.sent();
+                        return [3 /*break*/, 4];
+                    case 4: return [2 /*return*/];
+                }
+            });
+        });
+    }
+    document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible")
+            keepAwake();
+    });
+    keepAwake();
+    window.__fitscreen = { get currentId() {
+            return currentId;
+        }, get readyIds() {
+            return __spreadArray([], __read(ready.keys()), false);
+        }, deviceId: deviceId };
+    boot();
 })();
+
 </script>
+<!-- /BUILD:player -->
 </body>
 </html>
