@@ -71,6 +71,7 @@
   #ticker-inner { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 3.6vh; font-weight: 800; line-height: 8vh; }
   #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
   #pair { z-index: 10; background: #000; }
+  #ver { position: fixed; left: .6vw; bottom: .4vh; font-size: 1.1vh; color: rgba(255,255,255,.35); z-index: 3; }
 </style>
 <script>
 /* Written in old JavaScript on purpose: shows on screen why the player cannot start on an old TV browser. */
@@ -218,7 +219,7 @@
 <!-- /BUILD:polyfills -->
 <!-- BUILD:version -->
 <script>
-window.__fitscreenBuild = "20261214004349";
+window.__fitscreenBuild = "20261214005009";
 </script>
 <!-- /BUILD:version -->
 </head>
@@ -244,6 +245,7 @@ window.__fitscreenBuild = "20261214004349";
     </div>
   </aside>
   <div id="ticker"><div id="ticker-inner"></div></div>
+  <div id="ver"></div>
 
   <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
   <div id="info"></div>
@@ -1132,6 +1134,8 @@ var __async = function (__this, __arguments, generator) {
     keepAwake();
     // Auto refresh: when a new version of the player is published, reload by itself (checked every minute).
     var BUILD = window.__fitscreenBuild;
+    if (BUILD)
+        $("ver").textContent = "v" + BUILD.slice(4, 8) + "." + BUILD.slice(8, 12);
     function checkVersion() {
         if (!BUILD)
             return;

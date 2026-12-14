@@ -1,23 +1,13 @@
 {
   let layout = "split";
-  const today = /* @__PURE__ */ new Date();
-  const iso = (i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + i);
-    return "".concat(d.getFullYear(), "-").concat(("0" + (d.getMonth() + 1)).slice(-2), "-").concat(("0" + d.getDate()).slice(-2));
-  };
-  const weather = {
-    city: "Wallington, New Jersey",
-    unit: "F",
-    current: { temp: 42, code: 2 },
-    days: [[44, 31, 2], [47, 33, 3], [50, 37, 61], [49, 36, 0]].map(([max, min, code], i) => ({ date: iso(i), max, min, code })),
-    fetchedAt: Date.now()
-  };
+  // Real location (from the internet address) and real weather from Open-Meteo.
+  // Until they arrive, or if they cannot be loaded, no weather is shown (never a wrong city).
+  let weather = null;
   const answer = () => ({
     paired: true,
     screen: {
       layout,
-      gymName: "Iron Peak Gym",
+      gymName: "DULE TRANS",
       logoUrl: "logo.png",
       weather,
       ticker: ["New members: first month 50% off!", "Open 24/7, every day of the year", "Ask the front desk about personal training"]
@@ -32,6 +22,34 @@
   });
   const realFetch = window.fetch.bind(window);
   window.fetch = (u, init) => String(u).indexOf("/api/player/poll") !== -1 ? Promise.resolve(new Response(JSON.stringify(answer()), { headers: { "content-type": "application/json" } })) : realFetch(u, init);
+  const getJSON = (url) => realFetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))));
+  const findLocation = () =>
+    getJSON("https://get.geojs.io/v1/ip/geo.json")
+      .then((g) => ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }))
+      .catch(() => getJSON("https://ipwho.is/").then((g) => ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code })));
+  function loadWeather() {
+    findLocation()
+      .then((loc) => {
+        if (!loc.city || isNaN(loc.lat) || isNaN(loc.lon)) throw new Error("no location");
+        const unit = loc.cc === "US" ? "F" : "C";
+        const url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon +
+          "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto" +
+          "&temperature_unit=" + (unit === "F" ? "fahrenheit" : "celsius");
+        return getJSON(url).then((d) => {
+          weather = {
+            city: loc.city + (loc.region && loc.region !== loc.city ? ", " + loc.region : ""),
+            unit,
+            current: { temp: Math.round(d.current.temperature_2m), code: d.current.weather_code },
+            days: d.daily.time.map((date, i) => ({ date, max: Math.round(d.daily.temperature_2m_max[i]), min: Math.round(d.daily.temperature_2m_min[i]), code: d.daily.weather_code[i] })),
+            fetchedAt: Date.now(),
+          };
+          window.dispatchEvent(new Event("online")); // show it right away
+        });
+      })
+      .catch((e) => console.warn("[FITSCREEN demo] weather not available:", e && e.message));
+  }
+  loadWeather();
+  setInterval(loadWeather, 30 * 60e3);
   document.getElementById("demobar").addEventListener("click", (e) => {
     var _a, _b;
     e.stopPropagation();

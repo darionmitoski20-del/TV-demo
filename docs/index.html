@@ -72,6 +72,7 @@
   #ticker-inner { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 3.6vh; font-weight: 800; line-height: 8vh; }
   #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
   #pair { z-index: 10; background: #000; }
+  #ver { position: fixed; left: .6vw; bottom: .4vh; font-size: 1.1vh; color: rgba(255,255,255,.35); z-index: 3; }
 </style>
 <script>
 /* Written in old JavaScript on purpose: shows on screen why the player cannot start on an old TV browser. */
@@ -219,7 +220,7 @@
 <!-- /BUILD:polyfills -->
 <!-- BUILD:version -->
 <script>
-window.__fitscreenBuild = "20261214004349";
+window.__fitscreenBuild = "20261214005009";
 </script>
 <!-- /BUILD:version -->
 </head>
@@ -245,6 +246,7 @@ window.__fitscreenBuild = "20261214004349";
     </div>
   </aside>
   <div id="ticker"><div id="ticker-inner"></div></div>
+  <div id="ver"></div>
 
   <video id="video" playsinline disablepictureinpicture disableremoteplayback></video>
   <div id="info"></div>
@@ -257,49 +259,20 @@ window.__fitscreenBuild = "20261214004349";
   #demobar button.on { background: #1e6bff; border-color: #1e6bff; }
   body.hide-cursor #demobar { opacity: 0; }
 </style>
-<div id="demobar"><span>Demo · sample gym, weather and ads</span><button data-l="split" class="on">Logo + video</button><button data-l="full">Full screen</button><button data-fs>⛶ Fullscreen</button></div>
+<div id="demobar"><span>Demo · sample gym and ads</span><button data-l="split" class="on">Logo + video</button><button data-l="full">Full screen</button><button data-fs>⛶ Fullscreen</button></div>
 <!-- BUILD:demo -->
 <script>
 "use strict";
-var __read = (this && this.__read) || function (o, n) {
-    var m = typeof Symbol === "function" && o[Symbol.iterator];
-    if (!m) return o;
-    var i = m.call(o), r, ar = [], e;
-    try {
-        while ((n === void 0 || n-- > 0) && !(r = i.next()).done) ar.push(r.value);
-    }
-    catch (error) { e = { error: error }; }
-    finally {
-        try {
-            if (r && !r.done && (m = i["return"])) m.call(i);
-        }
-        finally { if (e) throw e.error; }
-    }
-    return ar;
-};
 {
     var layout_1 = "split";
-    var today_1 = /* @__PURE__ */ new Date();
-    var iso_1 = function (i) {
-        var d = new Date(today_1);
-        d.setDate(d.getDate() + i);
-        return "".concat(d.getFullYear(), "-").concat(("0" + (d.getMonth() + 1)).slice(-2), "-").concat(("0" + d.getDate()).slice(-2));
-    };
-    var weather_1 = {
-        city: "Wallington, New Jersey",
-        unit: "F",
-        current: { temp: 42, code: 2 },
-        days: [[44, 31, 2], [47, 33, 3], [50, 37, 61], [49, 36, 0]].map(function (_c, i) {
-            var _d = __read(_c, 3), max = _d[0], min = _d[1], code = _d[2];
-            return ({ date: iso_1(i), max: max, min: min, code: code });
-        }),
-        fetchedAt: Date.now()
-    };
+    // Real location (from the internet address) and real weather from Open-Meteo.
+    // Until they arrive, or if they cannot be loaded, no weather is shown (never a wrong city).
+    var weather_1 = null;
     var answer_1 = function () { return ({
         paired: true,
         screen: {
             layout: layout_1,
-            gymName: "Iron Peak Gym",
+            gymName: "DULE TRANS",
             logoUrl: "logo.png",
             weather: weather_1,
             ticker: ["New members: first month 50% off!", "Open 24/7, every day of the year", "Ask the front desk about personal training"]
@@ -314,6 +287,36 @@ var __read = (this && this.__read) || function (o, n) {
     }); };
     var realFetch_1 = window.fetch.bind(window);
     window.fetch = function (u, init) { return String(u).indexOf("/api/player/poll") !== -1 ? Promise.resolve(new Response(JSON.stringify(answer_1()), { headers: { "content-type": "application/json" } })) : realFetch_1(u, init); };
+    var getJSON_1 = function (url) { return realFetch_1(url).then(function (r) { return (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))); }); };
+    var findLocation_1 = function () {
+        return getJSON_1("https://get.geojs.io/v1/ip/geo.json")
+            .then(function (g) { return ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }); })
+            .catch(function () { return getJSON_1("https://ipwho.is/").then(function (g) { return ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }); }); });
+    };
+    function loadWeather() {
+        findLocation_1()
+            .then(function (loc) {
+            if (!loc.city || isNaN(loc.lat) || isNaN(loc.lon))
+                throw new Error("no location");
+            var unit = loc.cc === "US" ? "F" : "C";
+            var url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon +
+                "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto" +
+                "&temperature_unit=" + (unit === "F" ? "fahrenheit" : "celsius");
+            return getJSON_1(url).then(function (d) {
+                weather_1 = {
+                    city: loc.city + (loc.region && loc.region !== loc.city ? ", " + loc.region : ""),
+                    unit: unit,
+                    current: { temp: Math.round(d.current.temperature_2m), code: d.current.weather_code },
+                    days: d.daily.time.map(function (date, i) { return ({ date: date, max: Math.round(d.daily.temperature_2m_max[i]), min: Math.round(d.daily.temperature_2m_min[i]), code: d.daily.weather_code[i] }); }),
+                    fetchedAt: Date.now(),
+                };
+                window.dispatchEvent(new Event("online")); // show it right away
+            });
+        })
+            .catch(function (e) { return console.warn("[FITSCREEN demo] weather not available:", e && e.message); });
+    }
+    loadWeather();
+    setInterval(loadWeather, 30 * 60e3);
     document.getElementById("demobar").addEventListener("click", function (e) {
         var _a, _b;
         e.stopPropagation();
@@ -1217,6 +1220,8 @@ var __async = function (__this, __arguments, generator) {
     keepAwake();
     // Auto refresh: when a new version of the player is published, reload by itself (checked every minute).
     var BUILD = window.__fitscreenBuild;
+    if (BUILD)
+        $("ver").textContent = "v" + BUILD.slice(4, 8) + "." + BUILD.slice(8, 12);
     function checkVersion() {
         if (!BUILD)
             return;

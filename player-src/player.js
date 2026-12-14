@@ -520,6 +520,7 @@ var __async = (__this, __arguments, generator) => {
   keepAwake();
   // Auto refresh: when a new version of the player is published, reload by itself (checked every minute).
   const BUILD = window.__fitscreenBuild;
+  if (BUILD) $("ver").textContent = "v" + BUILD.slice(4, 8) + "." + BUILD.slice(8, 12);
   function checkVersion() {
     if (!BUILD) return;
     fetch("version.txt?t=" + Date.now(), { cache: "no-store" })
