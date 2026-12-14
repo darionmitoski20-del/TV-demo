@@ -220,7 +220,7 @@
 <!-- /BUILD:polyfills -->
 <!-- BUILD:version -->
 <script>
-window.__fitscreenBuild = "20261214005009";
+window.__fitscreenBuild = "20261214005731";
 </script>
 <!-- /BUILD:version -->
 </head>
@@ -263,18 +263,19 @@ window.__fitscreenBuild = "20261214005009";
 <!-- BUILD:demo -->
 <script>
 "use strict";
-{
-    var layout_1 = "split";
+(function () {
+    "use strict";
+    var layout = "split";
     // Real location (from the internet address) and real weather from Open-Meteo.
     // Until they arrive, or if they cannot be loaded, no weather is shown (never a wrong city).
-    var weather_1 = null;
-    var answer_1 = function () { return ({
+    var weather = null;
+    var answer = function () { return ({
         paired: true,
         screen: {
-            layout: layout_1,
+            layout: layout,
             gymName: "DULE TRANS",
             logoUrl: "logo.png",
-            weather: weather_1,
+            weather: weather,
             ticker: ["New members: first month 50% off!", "Open 24/7, every day of the year", "Ask the front desk about personal training"]
         },
         playlist: [
@@ -285,16 +286,16 @@ window.__fitscreenBuild = "20261214005009";
             { videoId: "55555555555555555555555555555555", name: "Gloss Garage (detailing)", size: 109271, muted: true, url: "ad5.mp4" }
         ]
     }); };
-    var realFetch_1 = window.fetch.bind(window);
-    window.fetch = function (u, init) { return String(u).indexOf("/api/player/poll") !== -1 ? Promise.resolve(new Response(JSON.stringify(answer_1()), { headers: { "content-type": "application/json" } })) : realFetch_1(u, init); };
-    var getJSON_1 = function (url) { return realFetch_1(url).then(function (r) { return (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))); }); };
-    var findLocation_1 = function () {
-        return getJSON_1("https://get.geojs.io/v1/ip/geo.json")
+    var realFetch = window.fetch.bind(window);
+    window.fetch = function (u, init) { return String(u).indexOf("/api/player/poll") !== -1 ? Promise.resolve(new Response(JSON.stringify(answer()), { headers: { "content-type": "application/json" } })) : realFetch(u, init); };
+    var getJSON = function (url) { return realFetch(url).then(function (r) { return (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))); }); };
+    var findLocation = function () {
+        return getJSON("https://get.geojs.io/v1/ip/geo.json")
             .then(function (g) { return ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }); })
-            .catch(function () { return getJSON_1("https://ipwho.is/").then(function (g) { return ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }); }); });
+            .catch(function () { return getJSON("https://ipwho.is/").then(function (g) { return ({ city: g.city, region: g.region, lat: Number(g.latitude), lon: Number(g.longitude), cc: g.country_code }); }); });
     };
     function loadWeather() {
-        findLocation_1()
+        findLocation()
             .then(function (loc) {
             if (!loc.city || isNaN(loc.lat) || isNaN(loc.lon))
                 throw new Error("no location");
@@ -302,8 +303,8 @@ window.__fitscreenBuild = "20261214005009";
             var url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon +
                 "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto" +
                 "&temperature_unit=" + (unit === "F" ? "fahrenheit" : "celsius");
-            return getJSON_1(url).then(function (d) {
-                weather_1 = {
+            return getJSON(url).then(function (d) {
+                weather = {
                     city: loc.city + (loc.region && loc.region !== loc.city ? ", " + loc.region : ""),
                     unit: unit,
                     current: { temp: Math.round(d.current.temperature_2m), code: d.current.weather_code },
@@ -328,11 +329,11 @@ window.__fitscreenBuild = "20261214005009";
             });
             return;
         }
-        layout_1 = b.dataset.l;
+        layout = b.dataset.l;
         document.querySelectorAll("#demobar [data-l]").forEach(function (x) { return x.classList.toggle("on", x === b); });
         window.dispatchEvent(new Event("online"));
     });
-}
+})();
 
 </script>
 <!-- /BUILD:demo -->

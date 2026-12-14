@@ -1,4 +1,5 @@
-{
+(function () {
+  "use strict";
   let layout = "split";
   // Real location (from the internet address) and real weather from Open-Meteo.
   // Until they arrive, or if they cannot be loaded, no weather is shown (never a wrong city).
@@ -64,4 +65,4 @@
     document.querySelectorAll("#demobar [data-l]").forEach((x) => x.classList.toggle("on", x === b));
     window.dispatchEvent(new Event("online"));
   });
-}
+})();
