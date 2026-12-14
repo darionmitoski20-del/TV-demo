@@ -73,6 +73,27 @@
   @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
   #pair { z-index: 10; background: #000; }
 </style>
+<script>
+/* Written in old JavaScript on purpose: shows on screen why the player cannot start on an old TV browser. */
+(function () {
+  var shown = false;
+  function show(msg) {
+    if (shown) return; shown = true;
+    var box = document.createElement("div");
+    box.setAttribute("style", "position:fixed;left:2vw;right:2vw;bottom:2vh;z-index:99;background:#300;color:#fff;font:2.2vh/1.4 sans-serif;padding:1.5vh 2vw;border:2px solid #f55;word-wrap:break-word");
+    box.appendChild(document.createTextNode("Player error: " + msg));
+    box.appendChild(document.createElement("br"));
+    box.appendChild(document.createTextNode("Browser: " + navigator.userAgent));
+    (document.body || document.documentElement).appendChild(box);
+  }
+  window.onerror = function (message, source, line) { show(message + " (line " + line + ")"); };
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      if (!window.__fitscreen) show("player script did not start");
+    }, 4000);
+  });
+})();
+</script>
 </head>
 <body>
   <div id="loading" class="screen show"><div class="logo">FIT<span>SCREEN</span></div></div>
