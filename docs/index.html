@@ -220,6 +220,11 @@
 
 </script>
 <!-- /BUILD:polyfills -->
+<!-- BUILD:version -->
+<script>
+window.__fitscreenBuild = "20261214001919";
+</script>
+<!-- /BUILD:version -->
 </head>
 <body>
   <div id="loading" class="screen show"><div class="logo">FIT<span>SCREEN</span></div></div>
@@ -1183,6 +1188,22 @@ var __async = function (__this, __arguments, generator) {
             keepAwake();
     });
     keepAwake();
+    // Auto refresh: when a new version of the player is published, reload by itself (checked every minute).
+    var BUILD = window.__fitscreenBuild;
+    function checkVersion() {
+        if (!BUILD)
+            return;
+        fetch("version.txt?t=" + Date.now(), { cache: "no-store" })
+            .then(function (r) { return (r.ok ? r.text() : null); })
+            .then(function (t) {
+            t = t && t.trim();
+            if (t && t !== BUILD && /^[0-9]{8,20}$/.test(t))
+                location.replace(location.pathname + "?v=" + t + location.hash);
+        })
+            .catch(function () { });
+    }
+    setTimeout(checkVersion, 15e3);
+    setInterval(checkVersion, 60e3);
     window.__fitscreen = { get currentId() {
             return currentId;
         }, get readyIds() {

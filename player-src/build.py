@@ -40,6 +40,8 @@ def main():
     poly = open(os.path.join(HERE, "polyfills.js"), encoding="utf8").read()
     player = to_es5(open(os.path.join(HERE, "player.js"), encoding="utf8").read())
     stub = to_es5(open(os.path.join(HERE, "demo-stub.js"), encoding="utf8").read())
+    import datetime
+    build_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M%S")
     targets = [("public/player.html", False), ("docs/index.html", True)]
     for rel, demo in targets:
         path = os.path.join(ROOT, rel)
@@ -53,12 +55,15 @@ def main():
                 keep = "Player error" in body or ("__fitscreen" not in body and "demobar" not in body)
                 return body if keep else ""
             html = re.sub(r"<script>.*?</script>\n?", drop, html, flags=re.S)
+        html = put(html, "version", f'window.__fitscreenBuild = "{build_id}";', "</head>")
         html = put(html, "polyfills", poly, "</head>")
         if demo:
             html = put(html, "demo", stub, "</body>")
         html = put(html, "player", player, "</body>")
         open(path, "w", encoding="utf8").write(html)
-        print("built", rel)
+        # the player compares this file with its own build id and reloads when it changed
+        open(os.path.join(os.path.dirname(path), "version.txt"), "w").write(build_id + "\n")
+        print("built", rel, build_id)
 
 
 if __name__ == "__main__":

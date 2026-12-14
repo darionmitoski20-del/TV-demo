@@ -494,6 +494,20 @@ var __async = (__this, __arguments, generator) => {
     if (document.visibilityState === "visible") keepAwake();
   });
   keepAwake();
+  // Auto refresh: when a new version of the player is published, reload by itself (checked every minute).
+  const BUILD = window.__fitscreenBuild;
+  function checkVersion() {
+    if (!BUILD) return;
+    fetch("version.txt?t=" + Date.now(), { cache: "no-store" })
+      .then((r) => (r.ok ? r.text() : null))
+      .then((t) => {
+        t = t && t.trim();
+        if (t && t !== BUILD && /^[0-9]{8,20}$/.test(t)) location.replace(location.pathname + "?v=" + t + location.hash);
+      })
+      .catch(() => {});
+  }
+  setTimeout(checkVersion, 15e3);
+  setInterval(checkVersion, 60e3);
   window.__fitscreen = { get currentId() {
     return currentId;
   }, get readyIds() {
