@@ -69,11 +69,8 @@
   #ticker { position: fixed; left: 27vw; right: 0; bottom: 0; height: 8vh; overflow: hidden; z-index: 2;
     background: #fff; color: #061433; white-space: nowrap; }
   #ticker::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .8vw; background: #1e6bff; z-index: 1; }
-  #ticker-inner { display: inline-block; padding-left: 100%; font-size: 3.6vh; font-weight: 800; line-height: 8vh;
-    -webkit-animation: ticker linear infinite; animation: ticker linear infinite; will-change: transform; }
+  #ticker-inner { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 3.6vh; font-weight: 800; line-height: 8vh; }
   #ticker-inner .sep { color: #1e6bff; margin: 0 2.2vw; }
-  @-webkit-keyframes ticker { from { -webkit-transform: translateX(0); } to { -webkit-transform: translateX(-100%); } }
-  @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-100%); } }
   #pair { z-index: 10; background: #000; }
 </style>
 <script>
@@ -222,7 +219,7 @@
 <!-- /BUILD:polyfills -->
 <!-- BUILD:version -->
 <script>
-window.__fitscreenBuild = "20261214001919";
+window.__fitscreenBuild = "20261214004349";
 </script>
 <!-- /BUILD:version -->
 </head>
@@ -996,11 +993,41 @@ var __async = function (__this, __arguments, generator) {
                 inner_1.appendChild(Object.assign(document.createElement("span"), { className: "sep", textContent: "\u25CF" }));
                 inner_1.appendChild(document.createTextNode(sc.ticker[0]));
             }
-            requestAnimationFrame(function () {
-                var pxPerSecond = Math.max(80, window.innerWidth * 0.075);
-                inner_1.style.animationDuration = inner_1.style.webkitAnimationDuration = "".concat(Math.max(8, inner_1.scrollWidth / pxPerSecond), "s");
-            });
+            tickerX = null; // start again from the right edge
         }
+        if (split && sc.ticker.length)
+            startTicker();
+    }
+    // Scrolling text, moved by script (CSS animations do not run on some old TV browsers).
+    var tickerX = null, tickerLast = 0, tickerRunning = false;
+    var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame || (function (fn) { return setTimeout(function () { return fn(Date.now()); }, 16); });
+    function startTicker() {
+        if (tickerRunning)
+            return;
+        tickerRunning = true;
+        tickerLast = 0;
+        raf(tickerFrame);
+    }
+    function tickerFrame(now) {
+        var box = $("ticker");
+        var inner = $("ticker-inner");
+        if (!document.body.classList.contains("has-ticker") || !inner.firstChild) {
+            tickerRunning = false;
+            return;
+        }
+        var t = now || Date.now();
+        var dt = tickerLast ? Math.min(100, t - tickerLast) : 0;
+        tickerLast = t;
+        var speed = Math.max(80, window.innerWidth * 0.075); // pixels per second, same for short and long text
+        if (tickerX === null)
+            tickerX = box.offsetWidth;
+        tickerX -= (speed * dt) / 1000;
+        if (tickerX < -inner.offsetWidth)
+            tickerX = box.offsetWidth;
+        var tr = "translateX(" + Math.round(tickerX) + "px)";
+        inner.style.webkitTransform = tr;
+        inner.style.transform = tr;
+        raf(tickerFrame);
     }
     function tickClock() {
         var now = /* @__PURE__ */ new Date();

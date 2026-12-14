@@ -380,11 +380,35 @@ var __async = (__this, __arguments, generator) => {
         inner.appendChild(document.createTextNode(line));
       });
       if (sc.ticker.length === 1) { inner.appendChild(Object.assign(document.createElement("span"), { className: "sep", textContent: "\u25CF" })); inner.appendChild(document.createTextNode(sc.ticker[0])); }
-      requestAnimationFrame(() => {
-        const pxPerSecond = Math.max(80, window.innerWidth * 0.075);
-        inner.style.animationDuration = inner.style.webkitAnimationDuration = "".concat(Math.max(8, inner.scrollWidth / pxPerSecond), "s");
-      });
+      tickerX = null; // start again from the right edge
     }
+    if (split && sc.ticker.length) startTicker();
+  }
+
+  // Scrolling text, moved by script (CSS animations do not run on some old TV browsers).
+  let tickerX = null, tickerLast = 0, tickerRunning = false;
+  const raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame || ((fn) => setTimeout(() => fn(Date.now()), 16));
+  function startTicker() {
+    if (tickerRunning) return;
+    tickerRunning = true;
+    tickerLast = 0;
+    raf(tickerFrame);
+  }
+  function tickerFrame(now) {
+    const box = $("ticker");
+    const inner = $("ticker-inner");
+    if (!document.body.classList.contains("has-ticker") || !inner.firstChild) { tickerRunning = false; return; }
+    const t = now || Date.now();
+    const dt = tickerLast ? Math.min(100, t - tickerLast) : 0;
+    tickerLast = t;
+    const speed = Math.max(80, window.innerWidth * 0.075); // pixels per second, same for short and long text
+    if (tickerX === null) tickerX = box.offsetWidth;
+    tickerX -= (speed * dt) / 1000;
+    if (tickerX < -inner.offsetWidth) tickerX = box.offsetWidth;
+    const tr = "translateX(" + Math.round(tickerX) + "px)";
+    inner.style.webkitTransform = tr;
+    inner.style.transform = tr;
+    raf(tickerFrame);
   }
   function tickClock() {
     const now = /* @__PURE__ */ new Date();
